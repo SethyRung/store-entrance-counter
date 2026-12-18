@@ -163,8 +163,9 @@ const createAdapterForVideo = (
 };
 
 watch(
-  () => queueStore.activeVideo.value,
-  async (videoItem) => {
+  () => queueStore.activeVideoId.value,
+  async (videoId) => {
+    const videoItem = videoId ? queueStore.activeVideo.value : null;
     sampler.clearBuffer();
     adapter?.dispose();
     adapter = null;
