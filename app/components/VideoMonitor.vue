@@ -337,8 +337,8 @@ const onFileSelected = (e: Event) => {
       <canvas
         v-show="queueStore.activeVideo.value?.source === 'demo'"
         ref="demoCanvasRef"
-        width="720"
-        height="420"
+        width="960"
+        height="540"
         class="h-full w-full object-contain"
       />
 
