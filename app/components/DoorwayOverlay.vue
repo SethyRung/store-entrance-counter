@@ -80,6 +80,14 @@ const lineCoords = computed(() => {
       y2: `${cfg.position * 100}%`,
       handleX: `${((cfg.spanStart + cfg.spanEnd) / 2) * 100}%`,
       handleY: `${cfg.position * 100}%`,
+      cap1x1: `${cfg.spanStart * 100}%`,
+      cap1y1: `${cfg.position * 100 - 1.4}%`,
+      cap1x2: `${cfg.spanStart * 100}%`,
+      cap1y2: `${cfg.position * 100 + 1.4}%`,
+      cap2x1: `${cfg.spanEnd * 100}%`,
+      cap2y1: `${cfg.position * 100 - 1.4}%`,
+      cap2x2: `${cfg.spanEnd * 100}%`,
+      cap2y2: `${cfg.position * 100 + 1.4}%`,
     };
   }
   return {
@@ -89,27 +97,65 @@ const lineCoords = computed(() => {
     y2: `${cfg.spanEnd * 100}%`,
     handleX: `${cfg.position * 100}%`,
     handleY: `${((cfg.spanStart + cfg.spanEnd) / 2) * 100}%`,
+    cap1x1: `${cfg.position * 100 - 0.9}%`,
+    cap1y1: `${cfg.spanStart * 100}%`,
+    cap1x2: `${cfg.position * 100 + 0.9}%`,
+    cap1y2: `${cfg.spanStart * 100}%`,
+    cap2x1: `${cfg.position * 100 - 0.9}%`,
+    cap2y1: `${cfg.spanEnd * 100}%`,
+    cap2x2: `${cfg.position * 100 + 0.9}%`,
+    cap2y2: `${cfg.spanEnd * 100}%`,
   };
 });
 
-const insideBoxStyle = computed(() => {
+const insideGradientStyle = computed(() => {
   const cfg = counter.entranceConfig.value;
   const pct = `${cfg.position * 100}%`;
+  const fadeTop = "linear-gradient(to top, rgba(16, 185, 129, 0.14), rgba(16, 185, 129, 0))";
+  const fadeBottom = "linear-gradient(to bottom, rgba(16, 185, 129, 0.14), rgba(16, 185, 129, 0))";
+  const fadeLeft = "linear-gradient(to left, rgba(16, 185, 129, 0.14), rgba(16, 185, 129, 0))";
+  const fadeRight = "linear-gradient(to right, rgba(16, 185, 129, 0.14), rgba(16, 185, 129, 0))";
+
   if (cfg.orientation === "horizontal") {
     return cfg.insideSide === "top"
-      ? { top: "0", left: "0", right: "0", height: pct }
-      : { bottom: "0", left: "0", right: "0", height: `${(1 - cfg.position) * 100}%` };
+      ? { top: "0", left: "0", right: "0", height: pct, backgroundImage: fadeTop }
+      : {
+          bottom: "0",
+          left: "0",
+          right: "0",
+          height: `${(1 - cfg.position) * 100}%`,
+          backgroundImage: fadeBottom,
+        };
   }
   return cfg.insideSide === "left"
-    ? { top: "0", bottom: "0", left: "0", width: pct }
-    : { top: "0", bottom: "0", right: "0", width: `${(1 - cfg.position) * 100}%` };
+    ? { top: "0", bottom: "0", left: "0", width: pct, backgroundImage: fadeLeft }
+    : {
+        top: "0",
+        bottom: "0",
+        right: "0",
+        width: `${(1 - cfg.position) * 100}%`,
+        backgroundImage: fadeRight,
+      };
+});
+
+const arrowDirectionIcon = computed(() => {
+  switch (counter.entranceConfig.value.insideSide) {
+    case "top":
+      return "i-lucide-arrow-up";
+    case "bottom":
+      return "i-lucide-arrow-down";
+    case "left":
+      return "i-lucide-arrow-left";
+    case "right":
+      return "i-lucide-arrow-right";
+  }
 });
 </script>
 
 <template>
   <div class="pointer-events-none absolute inset-0">
     <div class="absolute" :style="mediaBoxStyle">
-      <div class="absolute bg-primary/10 transition-all duration-75" :style="insideBoxStyle" />
+      <div class="absolute transition-all duration-75" :style="insideGradientStyle" />
 
       <svg ref="overlayRef" class="h-full w-full">
         <line
@@ -117,50 +163,103 @@ const insideBoxStyle = computed(() => {
           :y1="lineCoords.y1"
           :x2="lineCoords.x2"
           :y2="lineCoords.y2"
-          stroke="var(--ui-primary)"
-          stroke-width="3"
-          stroke-dasharray="8 6"
+          stroke="rgba(16, 185, 129, 0.28)"
+          stroke-width="7"
+          stroke-linecap="round"
         />
-        <circle
-          :cx="lineCoords.handleX"
-          :cy="lineCoords.handleY"
-          r="9"
-          fill="var(--ui-primary)"
+        <line
+          :x1="lineCoords.x1"
+          :y1="lineCoords.y1"
+          :x2="lineCoords.x2"
+          :y2="lineCoords.y2"
+          stroke="var(--ui-primary)"
+          stroke-width="2.5"
+          stroke-dasharray="7 5"
+          stroke-linecap="round"
+        />
+        <line
+          :x1="lineCoords.cap1x1"
+          :y1="lineCoords.cap1y1"
+          :x2="lineCoords.cap1x2"
+          :y2="lineCoords.cap1y2"
+          stroke="var(--ui-primary)"
+          stroke-width="2.5"
+          stroke-linecap="round"
+        />
+        <line
+          :x1="lineCoords.cap2x1"
+          :y1="lineCoords.cap2y1"
+          :x2="lineCoords.cap2x2"
+          :y2="lineCoords.cap2y2"
+          stroke="var(--ui-primary)"
+          stroke-width="2.5"
+          stroke-linecap="round"
+        />
+
+        <g
           class="pointer-events-auto cursor-grab active:cursor-grabbing"
           @pointerdown="onLinePointerDown"
           @pointermove="onLinePointerMove"
           @pointerup="onLinePointerUp"
-        />
+        >
+          <circle
+            :cx="lineCoords.handleX"
+            :cy="lineCoords.handleY"
+            r="13"
+            fill="transparent"
+          />
+          <circle
+            :cx="lineCoords.handleX"
+            :cy="lineCoords.handleY"
+            r="7.5"
+            fill="rgba(9, 9, 11, 0.8)"
+            stroke="var(--ui-primary)"
+            stroke-width="2"
+          />
+          <circle
+            :cx="lineCoords.handleX"
+            :cy="lineCoords.handleY"
+            r="2.5"
+            fill="var(--ui-primary)"
+          />
+        </g>
       </svg>
     </div>
 
-    <div class="absolute top-3 right-3 flex items-center gap-2">
-      <UBadge
-        color="neutral"
-        variant="solid"
-        size="sm"
-        :label="`Motion ${(props.lastMotionScore * 100).toFixed(1)}%`"
-      />
-      <UBadge
+    <div class="absolute top-3.5 right-3.5 flex items-center gap-2">
+      <div class="flex items-center gap-1.5 rounded-md border border-white/15 bg-black/70 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
+        <span
+          class="size-1.5 rounded-full"
+          :class="props.lastMotionScore >= counter.motionThreshold.value ? 'bg-primary' : 'bg-white/40'"
+        />
+        <span class="font-mono">Motion {{ (props.lastMotionScore * 100).toFixed(1) }}%</span>
+      </div>
+
+      <div
         v-if="props.lastEvent"
-        :color="props.lastEvent.entries > 0 ? 'success' : 'neutral'"
-        variant="solid"
-        size="sm"
-        :label="`Last: +${props.lastEvent.entries} / -${props.lastEvent.exits}`"
-      />
+        class="flex items-center gap-1.5 rounded-md border border-white/15 bg-black/70 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm"
+      >
+        <span class="text-white/60">Last</span>
+        <span class="font-mono text-success">+{{ props.lastEvent.entries }}</span>
+        <span class="text-white/40">/</span>
+        <span class="font-mono text-warning">-{{ props.lastEvent.exits }}</span>
+      </div>
     </div>
 
-    <div class="absolute bottom-3 left-3 flex items-center gap-2">
-      <UBadge
-        color="primary"
-        variant="solid"
-        size="xs"
-        :label="`INSIDE: ${counter.entranceConfig.value.insideSide.toUpperCase()}`"
-      />
-      <UBadge color="neutral" variant="solid" size="xs" :label="`OUTSIDE: ${outsideSideLabel}`" />
-      <span class="rounded bg-default/75 px-2 py-0.5 text-[11px] text-default backdrop-blur-xs">
-        Drag line handle to position doorway
-      </span>
+    <div class="absolute bottom-3 left-3.5 flex flex-wrap items-center gap-1.5">
+      <div class="flex items-center gap-1 rounded-md border border-primary/50 bg-black/75 px-2 py-0.5 text-[11px] font-semibold text-primary backdrop-blur-sm">
+        <UIcon :name="arrowDirectionIcon" class="size-3" />
+        <span>INSIDE: {{ counter.entranceConfig.value.insideSide.toUpperCase() }}</span>
+      </div>
+
+      <div class="rounded-md border border-white/15 bg-black/70 px-2 py-0.5 text-[11px] font-medium text-white/80 backdrop-blur-sm">
+        OUTSIDE: {{ outsideSideLabel }}
+      </div>
+
+      <div class="flex items-center gap-1 rounded-md border border-white/10 bg-black/65 px-2 py-0.5 text-[11px] text-white/70 backdrop-blur-sm">
+        <UIcon name="i-lucide-move" class="size-3" />
+        <span>Drag handle to adjust line</span>
+      </div>
     </div>
   </div>
 </template>
