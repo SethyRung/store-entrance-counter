@@ -4,18 +4,20 @@ import { createApp, toNodeListener } from "h3";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import countPeople from "../../server/api/decisions/count.post";
 
-const { decide } = vi.hoisted(() => ({ decide: vi.fn() }));
+const { decide, execFile } = vi.hoisted(() => ({ decide: vi.fn(), execFile: vi.fn() }));
 vi.mock("@google/genai", () => ({
   GoogleGenAI: class {
     decisions = { create: decide };
   },
 }));
+vi.mock("node:child_process", () => ({ execFile }));
 
 const jpeg = Uint8Array.of(0xff, 0xd8, 0xff, 0xd9);
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aVXYAAAAASUVORK5CYII=",
   "base64",
 );
+const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>';
 const answer = {
   answers: {
     over_limit: { type: "noul", noul: 0.02, confidence: 0.98 },
@@ -56,6 +58,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   decide.mockReset();
+  execFile.mockReset();
 });
 
 function send(body: BodyInit, mimeType = "image/jpeg") {
@@ -66,6 +69,18 @@ function send(body: BodyInit, mimeType = "image/jpeg") {
     duplex: "half" as const,
   };
   return fetch(url, request);
+}
+
+function mockSvgRender(error: NodeJS.ErrnoException | null) {
+  execFile.mockImplementationOnce((_command, _args, _options, callback) => ({
+    stdin: {
+      on: vi.fn(),
+      end: (data: Buffer) => {
+        expect(data.toString()).toBe(svg);
+        callback(error, png);
+      },
+    },
+  }));
 }
 
 it("uses the most probable exact count through 10 and returns both confidence values", async () => {
@@ -149,7 +164,7 @@ it("rejects unexpected answer levels and missing confidence", async () => {
 it("rejects unsupported, mismatched, and oversized images", async () => {
   expect((await send("not a JPEG")).status).toBe(400);
   expect((await send(jpeg, "image/png")).status).toBe(400);
-  expect((await send(jpeg, "image/gif")).status).toBe(415);
+  expect((await send(jpeg, "image/gif")).status).toBe(400);
   expect((await send(jpeg, "image/avif")).status).toBe(415);
   expect((await send(new Uint8Array(8 * 1024 * 1024 + 1))).status).toBe(413);
   const chunk = new Uint8Array(1024 * 1024);
@@ -164,22 +179,56 @@ it("rejects unsupported, mismatched, and oversized images", async () => {
   expect(decide).not.toHaveBeenCalled();
 });
 
-it.each([["image/png", png]])(
-  "forwards %s with its original MIME type and bytes",
-  async (mimeType, data) => {
-    expect(await (await send(Uint8Array.from(data), mimeType)).json()).toEqual(countResult);
-    expect(decide).toHaveBeenCalledWith(
-      expect.objectContaining({
-        input: [
-          {
-            type: "image",
-            data: data.toString("base64"),
-            mime_type: mimeType,
-            resolution: "medium",
-          },
-        ],
-      }),
-      expect.any(Object),
-    );
-  },
-);
+it.each([
+  ["image/png", png],
+  ["image/webp", Buffer.from("524946461400000057454250565038580a00000000000000", "hex")],
+  ["image/heic", Buffer.from("00000018667479706d696631000000006d69663168656963", "hex")],
+  ["image/heif", Buffer.from("00000014667479706d696631000000006d696631", "hex")],
+  ["image/gif", Buffer.from("47494638396101000100800000", "hex")],
+  ["image/bmp", Buffer.from("424d1a000000000000001a000000", "hex")],
+  ["image/tiff", Buffer.from("49492a0008000000", "hex")],
+  ["image/tiff", Buffer.from("4d4d002a00000008", "hex")],
+])("forwards %s with its original MIME type and bytes", async (mimeType, data) => {
+  expect(await (await send(Uint8Array.from(data), mimeType)).json()).toEqual(countResult);
+  expect(decide).toHaveBeenCalledWith(
+    expect.objectContaining({
+      input: [
+        { type: "image", data: data.toString("base64"), mime_type: mimeType, resolution: "medium" },
+      ],
+    }),
+    expect.any(Object),
+  );
+});
+
+it("sends SVG rendered as PNG", async () => {
+  mockSvgRender(null);
+  expect(await (await send(svg, "image/svg+xml")).json()).toEqual(countResult);
+  expect(execFile).toHaveBeenCalledWith(
+    "rsvg-convert",
+    expect.any(Array),
+    expect.any(Object),
+    expect.any(Function),
+  );
+  expect(decide).toHaveBeenCalledWith(
+    expect.objectContaining({
+      input: [
+        {
+          type: "image",
+          data: png.toString("base64"),
+          mime_type: "image/png",
+          resolution: "medium",
+        },
+      ],
+    }),
+    expect.any(Object),
+  );
+});
+
+it.each([
+  ["ENOENT", 503],
+  ["EIO", 400],
+])("handles SVG render errors (%s) without calling Gemini", async (code, status) => {
+  mockSvgRender(Object.assign(new Error("Render failed"), { code }));
+  expect((await send(svg, "image/svg+xml")).status).toBe(status);
+  expect(decide).not.toHaveBeenCalled();
+});

@@ -25,7 +25,9 @@ Without `NUXT_GEMINI_API_KEY`, the dashboard automatically runs in **Local Simul
 
 ## Count people in an image
 
-Set `NUXT_GEMINI_API_KEY` on the server. Send one image up to 8 MiB as the request body with its media type. Accepted types are `image/jpeg` (also `image/jpg`) and `image/png`.
+Set `NUXT_GEMINI_API_KEY` on the server. Send one image up to 8 MiB as the request body with its media type. Accepted types are `image/jpeg` (also `image/jpg`), `image/png`, `image/webp`, `image/heic`, `image/heif`, `image/gif`, `image/bmp`, `image/tiff`, and `image/svg+xml`.
+
+SVG uploads require `rsvg-convert` on the server's `PATH`. The server renders the SVG as PNG before submitting it to Gemini.
 
 ```sh
 curl --fail-with-body http://localhost:3000/api/decisions/count \
