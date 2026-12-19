@@ -23,6 +23,24 @@ NuxtHub uses `DATABASE_URL` to reach PostgreSQL on `127.0.0.1:5433`. If you chan
 
 Without `NUXT_GEMINI_API_KEY`, the dashboard automatically runs in **Local Simulator** mode so you can test the video player, doorway line overlay, automation rules, and exports immediately.
 
+## Count people in an image
+
+Set `NUXT_GEMINI_API_KEY` on the server. Send one image up to 8 MiB as the request body with its media type. Accepted types are `image/jpeg` (also `image/jpg`) and `image/png`.
+
+```sh
+curl --fail-with-body http://localhost:3000/api/decisions/count \
+  -H 'Content-Type: image/jpeg' \
+  --data-binary @people.jpg
+```
+
+Example response for seven people:
+
+```json
+{ "count": 7, "overLimit": false, "countConfidence": 0.95, "overLimitConfidence": 0.98 }
+```
+
+Exact counts range from 0 to 10. When Gemini detects more than ten people, `count` is `null` and `overLimit` is `true`. Both confidence fields are present in either case. Gemini safety blocks return HTTP 400 with the original `code` and `message` in `data`.
+
 ## Verification
 
 ```bash
