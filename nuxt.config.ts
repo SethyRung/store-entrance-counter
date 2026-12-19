@@ -15,7 +15,18 @@ export default defineNuxtConfig({
 
   css: ["~/assets/css/main.css"],
 
-  modules: ["@nuxt/ui", "@vueuse/nuxt", "@nuxt/test-utils/module"],
+  modules: ["@nuxt/ui", "@vueuse/nuxt", "@nuxthub/core", "@nuxt/test-utils/module"],
+
+  hub: {
+    blob: true,
+    db: {
+      dialect: "postgresql",
+      driver: (["postgres-js", "node-postgres", "pglite", "neon-http"] as const).find(
+        (driver) => driver === process.env.DATABASE_DRIVER,
+      ),
+      casing: "snake_case",
+    },
+  },
 
   runtimeConfig: {
     geminiApiKey: "",
