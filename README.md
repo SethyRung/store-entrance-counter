@@ -21,7 +21,9 @@ bun run dev
 
 NuxtHub uses `DATABASE_URL` to reach PostgreSQL on `127.0.0.1:5433`. If you change the local database credentials, update the URL to match. Compose keeps database files in a named volume. For development without Docker, remove `DATABASE_URL` to use local PGlite. NuxtHub stores local blobs under `.data/blob`.
 
-Without `NUXT_GEMINI_API_KEY`, the dashboard automatically runs in **Local Simulator** mode so you can test the video player, doorway line overlay, automation rules, and exports immediately.
+## Authentication
+
+Set `NUXT_BETTER_AUTH_SECRET` to a persistent secret generated with `openssl rand -hex 32`. Set `NUXT_PUBLIC_SITE_URL` to the exact origin users open. Nuxt applies the auth migrations when you start the development server.
 
 ## Count people in an image
 

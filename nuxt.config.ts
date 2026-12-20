@@ -15,7 +15,13 @@ export default defineNuxtConfig({
 
   css: ["~/assets/css/main.css"],
 
-  modules: ["@nuxt/ui", "@vueuse/nuxt", "@nuxthub/core", "@nuxt/test-utils/module"],
+  modules: [
+    "@nuxt/ui",
+    "@vueuse/nuxt",
+    "@nuxthub/core",
+    "@nuxtjs/better-auth",
+    "@nuxt/test-utils/module",
+  ],
 
   hub: {
     blob: true,
@@ -30,6 +36,10 @@ export default defineNuxtConfig({
 
   runtimeConfig: {
     geminiApiKey: "",
+  },
+
+  auth: {
+    schema: { casing: "snake_case" },
   },
 
   vite: {
