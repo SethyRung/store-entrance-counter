@@ -1,4 +1,22 @@
-import { isError, setResponseStatus, type H3Event } from "h3";
+import {
+  defineEventHandler,
+  isError,
+  setResponseHeader,
+  setResponseStatus,
+  type H3Event,
+} from "h3";
+
+export function defineAdminApiHandler<T>(handler: (event: H3Event) => T | Promise<T>) {
+  return defineEventHandler(async (event) => {
+    setResponseHeader(event, "Cache-Control", "no-store");
+    try {
+      await requireUserSession(event, { user: { role: "admin" } });
+      return createResponse(await handler(event));
+    } catch (error) {
+      return createErrorResponse(event, error);
+    }
+  });
+}
 
 export function createResponse<T>(data: T, message = ""): ApiResponseSuccess<T> {
   return { status: responseStatus(ApiResponseCode.Success, message), data };

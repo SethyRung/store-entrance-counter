@@ -1,76 +1,69 @@
 # Store Entrance Counter
 
-Real-time CCTV store entrance counter and automation dashboard built with **Nuxt 4**, **Tailwind CSS**, **Nuxt UI**, and Google's **`gemini-decision-2`** Decisions API.
+Store Entrance Counter counts people visible in an uploaded image. It runs on Nuxt 4 with Better Auth and PostgreSQL. Administrators can use the counting API in mock mode or with Gemini.
 
-## Scope
+## Local setup
 
-- Evaluates **pre-downloaded CCTV video files** (`.mp4`, `.webm`, `.mov`) or the built-in synthetic CCTV demo stream.
-- Tracks **Entries**, **Exits**, and **Live Occupancy** across a configurable doorway line.
-- Runs real-time automations: occupancy limit alerts, crowd surge detection, camera obstruction alerts, low-confidence review flagging, queue auto-advance, auto-export, and server-side webhook POSTs.
+Install Bun and Docker Compose. SVG image uploads require `rsvg-convert` on the server's `PATH`.
 
-## Setup
+1. Copy `.env.example` to `.env` for a new checkout. Generate a separate persistent value for each secret with `openssl rand -hex 32`.
 
-Install Bun and Docker Compose. Compose runs PostgreSQL, and Bun runs the Nuxt app on the host.
+   | Variable                          | Purpose                                                         |
+   | --------------------------------- | --------------------------------------------------------------- |
+   | `NUXT_BETTER_AUTH_SECRET`         | Better Auth session secret                                      |
+   | `NUXT_PUBLIC_SITE_URL`            | The exact browser origin, such as `http://localhost:3000`       |
+   | `NUXT_APP_SECRET`                 | Key source for stored camera credentials and the Gemini API key |
+   | `DATABASE_DRIVER`, `DATABASE_URL` | NuxtHub database connection                                     |
 
-```bash
-cp .env.example .env
-docker compose up -d --wait postgres
-bun install --frozen-lockfile
-bun run dev
-```
+2. Install dependencies and start the app.
 
-NuxtHub uses `DATABASE_URL` to reach PostgreSQL on `127.0.0.1:5433`. If you change the local database credentials, update the URL to match. Compose keeps database files in a named volume. For development without Docker, remove `DATABASE_URL` to use local PGlite. NuxtHub stores local blobs under `.data/blob`.
+   ```sh
+   bun install --frozen-lockfile
+   docker compose up -d --wait postgres
+   bun run dev
+   ```
 
-## Authentication
+   Compose publishes PostgreSQL on port `5432`. For Docker-free development, set `DATABASE_DRIVER=pglite`, remove `DATABASE_URL`, and skip the Compose command. Nuxt applies migrations at development startup.
 
-Set `NUXT_BETTER_AUTH_SECRET` to a persistent secret generated with `openssl rand -hex 32`. Set `NUXT_PUBLIC_SITE_URL` to the exact origin users open. Nuxt applies the auth migrations when you start the development server.
+3. Open `/auth` and create an account. The dashboard requires sign-in. A database operator can grant an existing account access to the counting API by updating its role. Sign in again after the update.
 
-Create an account at `/auth`, then sign in. To grant an existing account access to the counting API, run the following as a database operator, using the account's email address. Sign in again after updating the role.
+   ```sql
+   UPDATE "user" SET role = 'admin' WHERE email = 'operator@example.com';
+   ```
 
-```sql
-UPDATE "user" SET role = 'admin' WHERE email = 'operator@example.com';
-```
+## Counting settings
 
-## Count people in an image
+The app reads row `1` from PostgreSQL's `app_settings` table. With an empty table, image counting returns a fixed mock count of **3**.
 
-Set `NUXT_GEMINI_API_KEY` on the server and use an administrator session. Send one image up to 8 MiB as the request body with its media type. Accepted types are `image/jpeg` (also `image/jpg`), `image/png`, `image/webp`, `image/heic`, `image/heif`, `image/gif`, `image/bmp`, `image/tiff`, and `image/svg+xml`.
+Provision the row through a database operator. The `value` JSON for image counting can be `{"cameraIds":[],"geminiMode":"mock"}`. Set `geminiMode` to `live` and store the encrypted Gemini API key under `gemini:api-key` in `secrets` to enable Gemini analysis. Use `protectSettings()` and `settingsEncryptionKey()` to prepare the record, and keep the same `NUXT_APP_SECRET` when loading it. [Settings format](server/utils/settings-data.ts) · [Encryption helpers](server/utils/cctv-secrets.ts)
 
-SVG uploads require `rsvg-convert` on the server's `PATH`. The server renders the SVG as PNG before submitting it to Gemini.
+## Administrator API
+
+Use a Better Auth administrator session for the count endpoint. JSON responses contain `status` with `code`, `message`, `requestId`, and `requestTime`, plus the result in `data`. Errors return the relevant HTTP status with `data: null`.
+
+### Count people in an image
+
+Send an image to `POST /api/decisions/count` as the request body with its media type. The limit is 8 MiB. Supported formats are JPEG, PNG, WebP, HEIC, HEIF, GIF, BMP, TIFF, and SVG.
+
+Set `ADMIN_COOKIE_JAR` to the path of a private curl cookie jar containing an administrator session.
 
 ```sh
 curl --fail-with-body http://localhost:3000/api/decisions/count \
-  --cookie admin-cookies.txt \
+  --cookie "$ADMIN_COOKIE_JAR" \
   -H 'Content-Type: image/jpeg' \
   --data-binary @people.jpg
 ```
 
-Example response for 36 people:
+The `X-Count-Mode` header reports `mock` or `live`. On success, `data` contains `count`, `overLimit`, and the confidence scores. Live counting uses one Gemini Decisions request for 0–10 people and a second request for 11–100. Above 100, `overLimit` is true and `count` is null. Gemini safety blocks return HTTP 400 with the provider code and message in `details`.
 
-```json
-{
-  "status": {
-    "code": "SUCCESS",
-    "message": "",
-    "requestId": "ff49b65a-280c-470a-ad03-742feb223425",
-    "requestTime": 1797739200000
-  },
-  "data": {
-    "count": 36,
-    "overLimit": false,
-    "rangeConfidence": 0.92,
-    "countConfidence": 0.95,
-    "overLimitConfidence": 0.98
-  }
-}
-```
+## Development checks
 
-Exact counts range from 0 to 100. The first request scores 0–10 alongside range selection and overflow detection. Counts in 11–100 use a second request to score within the selected range. Overflow returns `overLimit: true` with `count`, `rangeConfidence`, and `countConfidence` set to `null`. `overLimitConfidence` is always present. Errors return `data: null`. Gemini safety blocks return HTTP 400 with the provider's `code` and `message` in `details`.
-
-## Verification
-
-```bash
-bun run test:unit
+```sh
+bun run test
 bun run typecheck
 bun run lint
+bun run fmt:check
 bun run build
 ```
+
+Use `bun run db:generate` to generate migrations after schema changes and `bun run db:migrate` to apply them explicitly.

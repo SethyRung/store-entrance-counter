@@ -2,10 +2,13 @@ import { Buffer } from "node:buffer";
 import { createServer } from "node:http";
 import { createApp, createError, toNodeListener } from "h3";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { createPeopleCounter } from "../../server/utils/count-people";
+import { getImageMimeType, readImage } from "../../server/utils/read-image";
 import { ApiResponseCode } from "../../shared/types/response";
 
 const { decide, execFile } = vi.hoisted(() => ({ decide: vi.fn(), execFile: vi.fn() }));
 const requireUserSession = vi.fn();
+const loadAppSettings = vi.fn();
 vi.mock("@google/genai", () => ({
   GoogleGenAI: class {
     decisions = { create: decide };
@@ -49,6 +52,10 @@ let url: string;
 
 beforeAll(async () => {
   vi.stubGlobal("ApiResponseCode", ApiResponseCode);
+  vi.stubGlobal("loadAppSettings", loadAppSettings);
+  vi.stubGlobal("createPeopleCounter", createPeopleCounter);
+  vi.stubGlobal("getImageMimeType", getImageMimeType);
+  vi.stubGlobal("readImage", readImage);
   const { default: countPeople } = await import("../../server/api/decisions/count.post");
   const listener = createServer(toNodeListener(createApp().use(countPeople)));
   server = listener;
@@ -68,7 +75,7 @@ afterAll(async () => {
 beforeEach(() => {
   requireUserSession.mockResolvedValue({ user: { role: "admin" } });
   vi.stubGlobal("requireUserSession", requireUserSession);
-  vi.stubGlobal("useRuntimeConfig", () => ({ geminiApiKey: "test" }));
+  loadAppSettings.mockResolvedValue({ geminiMode: "live", geminiApiKey: "test" });
   decide.mockImplementation(async ({ questions }) =>
     "people_range" in questions ? rangeAnswer : scoreAnswer,
   );
@@ -78,6 +85,7 @@ afterEach(() => {
   decide.mockReset();
   execFile.mockReset();
   requireUserSession.mockReset();
+  loadAppSettings.mockReset();
 });
 
 function send(body: BodyInit, mimeType = "image/jpeg") {
@@ -244,10 +252,25 @@ it.each([
   expect(response.status).toBe(statusCode);
   expect(await response.json()).toMatchObject({ status: { code }, data: null });
   expect(decide).not.toHaveBeenCalled();
+  expect(loadAppSettings).not.toHaveBeenCalled();
 });
 
-it("returns 503 when the Gemini key is missing", async () => {
-  vi.stubGlobal("useRuntimeConfig", () => ({}));
+it.each([{}, { geminiApiKey: "test" }])(
+  "defaults to mock counts without calling Gemini (%j)",
+  async (config) => {
+    loadAppSettings.mockResolvedValue(config);
+    const response = await send(jpeg);
+    expect(response.headers.get("X-Count-Mode")).toBe("mock");
+    expect(await response.json()).toMatchObject({
+      status: { code: "SUCCESS" },
+      data: { count: 3, overLimit: false },
+    });
+    expect(decide).not.toHaveBeenCalled();
+  },
+);
+
+it("returns 503 when live mode is enabled and the Gemini key is missing", async () => {
+  loadAppSettings.mockResolvedValue({ geminiMode: "live" });
   expect((await send(jpeg)).status).toBe(503);
   expect(decide).not.toHaveBeenCalled();
 });

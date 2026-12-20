@@ -78,7 +78,36 @@ function parseCountScore(answers: Decisions.CreateDecisionResponse["answers"], c
   return { level: mostLikely, confidence: count.confidence };
 }
 
-export async function countPeople(image: ImageInput, apiKey: string) {
+export type PeopleCounter = {
+  mode: "mock" | "live";
+  count?: (image: ImageInput, signal?: AbortSignal) => ReturnType<typeof countPeople>;
+};
+
+export function createPeopleCounter(config: {
+  geminiMode?: string;
+  geminiApiKey?: string;
+}): PeopleCounter {
+  if (config.geminiMode !== "live") {
+    return {
+      mode: "mock",
+      count: async () => ({
+        count: 3,
+        overLimit: false,
+        rangeConfidence: 0.9,
+        countConfidence: 0.9,
+        overLimitConfidence: 0.9,
+      }),
+    };
+  }
+
+  const key = config.geminiApiKey?.trim();
+  return {
+    mode: "live",
+    count: key ? (image, signal) => countPeople(image, key, signal) : undefined,
+  };
+}
+
+async function countPeople(image: ImageInput, apiKey: string, signal?: AbortSignal) {
   const ai = new GoogleGenAI({ apiKey, apiVersion: "v1beta" });
 
   const input: Decisions.CreateDecisionRequest["input"] = [
@@ -90,11 +119,16 @@ export async function countPeople(image: ImageInput, apiKey: string) {
     },
   ];
 
-  const ask = (questions: Decisions.CreateDecisionRequest["questions"]) =>
-    ai.decisions
+  const ask = (questions: Decisions.CreateDecisionRequest["questions"]) => {
+    signal?.throwIfAborted();
+    return ai.decisions
       .create(
         { model: "gemini-decision-2", input, questions },
-        { timeout_ms: 15_000, retries: { strategy: "none" } },
+        {
+          timeout_ms: 15_000,
+          retries: { strategy: "none" },
+          ...(signal && { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) }),
+        },
       )
       .catch((error: unknown) => {
         const upstream = geminiErrorSchema.safeParse(error);
@@ -113,6 +147,7 @@ export async function countPeople(image: ImageInput, apiKey: string) {
           statusMessage: "Gemini could not analyze the image.",
         });
       });
+  };
 
   const countInstructions = "Count the exact number of people visible in the photo.";
   const firstResponse = await ask({
