@@ -1,10 +1,11 @@
 import { Buffer } from "node:buffer";
 import { createServer } from "node:http";
-import { createApp, toNodeListener } from "h3";
+import { createApp, createError, toNodeListener } from "h3";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import countPeople from "../../server/api/decisions/count.post";
+import { ApiResponseCode } from "../../shared/types/response";
 
 const { decide, execFile } = vi.hoisted(() => ({ decide: vi.fn(), execFile: vi.fn() }));
+const requireUserSession = vi.fn();
 vi.mock("@google/genai", () => ({
   GoogleGenAI: class {
     decisions = { create: decide };
@@ -43,21 +44,30 @@ const countResult = {
   overLimitConfidence: 0.98,
 };
 
-const server = createServer(toNodeListener(createApp().use(countPeople)));
+let server: ReturnType<typeof createServer> | undefined;
 let url: string;
 
 beforeAll(async () => {
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
+  vi.stubGlobal("ApiResponseCode", ApiResponseCode);
+  const { default: countPeople } = await import("../../server/api/decisions/count.post");
+  const listener = createServer(toNodeListener(createApp().use(countPeople)));
+  server = listener;
+  await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
+  const address = listener.address();
   if (!address || typeof address === "string") throw new Error("Test server has no TCP address.");
   url = `http://127.0.0.1:${address.port}/api/decisions/count`;
 });
 
 afterAll(async () => {
-  await new Promise<void>((resolve) => server.close(() => resolve()));
+  vi.unstubAllGlobals();
+  const listener = server;
+  if (!listener) return;
+  await new Promise<void>((resolve) => listener.close(() => resolve()));
 });
 
 beforeEach(() => {
+  requireUserSession.mockResolvedValue({ user: { role: "admin" } });
+  vi.stubGlobal("requireUserSession", requireUserSession);
   vi.stubGlobal("useRuntimeConfig", () => ({ geminiApiKey: "test" }));
   decide.mockImplementation(async ({ questions }) =>
     "people_range" in questions ? rangeAnswer : scoreAnswer,
@@ -65,9 +75,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.unstubAllGlobals();
   decide.mockReset();
   execFile.mockReset();
+  requireUserSession.mockReset();
 });
 
 function send(body: BodyInit, mimeType = "image/jpeg") {
@@ -78,6 +88,10 @@ function send(body: BodyInit, mimeType = "image/jpeg") {
     duplex: "half" as const,
   };
   return fetch(url, request);
+}
+
+async function readCount(response: Promise<Response>) {
+  return (await (await response).json()).data;
 }
 
 function mockSvgRender(error: NodeJS.ErrnoException | null) {
@@ -93,7 +107,16 @@ function mockSvgRender(error: NodeJS.ErrnoException | null) {
 }
 
 it("scores 0–10 in a single request and preserves confidence", async () => {
-  expect(await (await send(jpeg, "image/jpg")).json()).toEqual(countResult);
+  expect(await (await send(jpeg, "image/jpg")).json()).toEqual({
+    status: {
+      code: "SUCCESS",
+      message: "",
+      requestId: expect.any(String),
+      requestTime: expect.any(Number),
+    },
+    data: countResult,
+  });
+  expect(requireUserSession).toHaveBeenCalledWith(expect.anything(), { user: { role: "admin" } });
   expect(decide).toHaveBeenCalledTimes(1);
   expect(decide).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -146,7 +169,7 @@ it.each([
           people_count: { type: "score", confidence: 0.63, probabilities: { [level]: 1 } },
         },
       });
-    expect(await (await send(jpeg)).json()).toEqual({
+    expect(await readCount(send(jpeg))).toEqual({
       ...countResult,
       count,
       rangeConfidence: 0.77,
@@ -172,7 +195,7 @@ it("counts 11–100 even when the first response omits people_count", async () =
     .mockResolvedValueOnce({
       answers: { people_count: { type: "score", confidence: 0.63, probabilities: { "0": 1 } } },
     });
-  expect(await (await send(jpeg)).json()).toEqual({
+  expect(await readCount(send(jpeg))).toEqual({
     ...countResult,
     count: 11,
     rangeConfidence: 0.77,
@@ -184,7 +207,7 @@ it("skips scoring on overflow and returns the overflow confidence", async () => 
   decide.mockResolvedValueOnce({
     answers: { over_limit: { type: "noul", noul: 0.51, confidence: 0.51 } },
   });
-  expect(await (await send(jpeg)).json()).toEqual({
+  expect(await readCount(send(jpeg))).toEqual({
     count: null,
     overLimit: true,
     rangeConfidence: null,
@@ -202,12 +225,25 @@ it("returns zero when the first score level wins at the overflow threshold", asy
       people_count: { ...scoreAnswer.answers.people_count, probabilities: { "0": 1 } },
     },
   });
-  expect(await (await send(jpeg)).json()).toEqual({
+  expect(await readCount(send(jpeg))).toEqual({
     ...countResult,
     count: 0,
     overLimitConfidence: 0.5,
   });
   expect(decide).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  [401, "UNAUTHORIZED"],
+  [403, "FORBIDDEN"],
+])("returns %i with the API response envelope before calling Gemini", async (statusCode, code) => {
+  requireUserSession.mockRejectedValueOnce(
+    createError({ statusCode, statusMessage: "Access denied" }),
+  );
+  const response = await send(jpeg);
+  expect(response.status).toBe(statusCode);
+  expect(await response.json()).toMatchObject({ status: { code }, data: null });
+  expect(decide).not.toHaveBeenCalled();
 });
 
 it("returns 503 when the Gemini key is missing", async () => {
@@ -223,7 +259,7 @@ it.each(["safety", "prohibited_content", "blocklist", "image_safety", "content_b
     decide.mockRejectedValueOnce({ statusCode: 400, error: { error: details } });
     const response = await send(jpeg);
     expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ data: details });
+    expect(await response.json()).toMatchObject({ data: null, details });
   },
 );
 
@@ -236,7 +272,7 @@ it.each([
   const response = await send(jpeg);
   expect(response.status).toBe(502);
   expect(await response.json()).toMatchObject({
-    statusMessage: "Gemini could not analyze the image.",
+    status: { message: "Gemini could not analyze the image." },
   });
 });
 
@@ -296,7 +332,7 @@ it("preserves safety errors from the second request", async () => {
     .mockRejectedValueOnce({ statusCode: 400, error: { error: details } });
   const response = await send(jpeg);
   expect(response.status).toBe(400);
-  expect(await response.json()).toMatchObject({ data: details });
+  expect(await response.json()).toMatchObject({ data: null, details });
   expect(decide).toHaveBeenCalledTimes(2);
 });
 
@@ -341,7 +377,7 @@ it.each([
   ["image/tiff", Buffer.from("49492a0008000000", "hex")],
   ["image/tiff", Buffer.from("4d4d002a00000008", "hex")],
 ])("forwards %s with its original MIME type and bytes", async (mimeType, data) => {
-  expect(await (await send(Uint8Array.from(data), mimeType)).json()).toEqual(countResult);
+  expect(await readCount(send(Uint8Array.from(data), mimeType))).toEqual(countResult);
   expect(decide).toHaveBeenCalledWith(
     expect.objectContaining({
       input: [
@@ -354,7 +390,7 @@ it.each([
 
 it("sends SVG rendered as PNG", async () => {
   mockSvgRender(null);
-  expect(await (await send(svg, "image/svg+xml")).json()).toEqual(countResult);
+  expect(await readCount(send(svg, "image/svg+xml"))).toEqual(countResult);
   expect(execFile).toHaveBeenCalledWith(
     "rsvg-convert",
     expect.any(Array),
