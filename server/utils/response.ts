@@ -5,33 +5,25 @@ import {
   setResponseStatus,
   type H3Event,
 } from "h3";
+import { isAdminUser } from "../../shared/utils/auth";
 
-export function isAdminUser(user: {
-  role?: string | null;
-  banned?: boolean | null;
-  banExpires?: Date | string | null;
-}) {
-  if (user.banned && (!user.banExpires || new Date(user.banExpires).getTime() > Date.now())) {
-    return false;
-  }
-  return Boolean(
-    user.role
-      ?.split(",")
-      .map((role) => role.trim())
-      .includes("admin"),
-  );
-}
+export { isAdminUser };
 
 export function requireAdminSession(event: H3Event) {
   return requireUserSession(event, { rule: ({ user }) => isAdminUser(user) });
 }
 
-export function defineAdminApiHandler<T>(handler: (event: H3Event) => T | Promise<T>) {
+export function defineAdminApiHandler<T>(
+  handler: (
+    event: H3Event,
+    session: Awaited<ReturnType<typeof requireAdminSession>>,
+  ) => T | Promise<T>,
+) {
   return defineEventHandler(async (event) => {
     setResponseHeader(event, "Cache-Control", "no-store");
     try {
-      await requireAdminSession(event);
-      return createResponse(await handler(event));
+      const session = await requireAdminSession(event);
+      return createResponse(await handler(event, session));
     } catch (error) {
       return createErrorResponse(event, error);
     }
