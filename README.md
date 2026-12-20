@@ -35,7 +35,7 @@ Install Bun and Docker Compose. Install FFmpeg on the Nuxt host for live cameras
 
 The app reads row `1` from PostgreSQL's `app_settings` table. With an empty table, image counting returns a fixed mock count of **3**, and the CCTV worker loads an empty camera list.
 
-Provision camera settings through a database operator. The row's `value` JSON stores the camera IDs and counting mode. Its `secrets` JSON stores an encrypted RTSP URL under each camera ID and, for live inference, the encrypted Gemini API key under `gemini:api-key`. Use the repository's `protectSettings()` and `settingsEncryptionKey()` helpers to produce the encrypted record. Keep the same `NUXT_APP_SECRET` when loading it. [Settings format](server/utils/settings-data.ts) · [Encryption helpers](server/utils/cctv-secrets.ts)
+Configure RTSP cameras, counting mode (`mock` or `live`), and the Gemini API key in `/settings` (or through `/api/settings`). Saved RTSP URLs and the Gemini API key are encrypted with AES-256-GCM derived from `NUXT_APP_SECRET` (`settingsEncryptionKey()`) before storage in `secrets`, never returned in plaintext over the API, and hot-reloaded into the active CCTV worker without restarting Nuxt. For database operator provisioning, use [Settings format](server/utils/settings-data.ts) and [Encryption helpers](server/utils/cctv-secrets.ts).
 
 For a camera named `entrance`, the stored `value` looks like this.
 
@@ -46,7 +46,7 @@ For a camera named `entrance`, the stored `value` looks like this.
 }
 ```
 
-Use `"geminiMode": "live"` with a stored Gemini key to send uploaded images and sampled camera frames to Gemini. Run one Nuxt instance for CCTV and restart it after camera configuration changes.
+Use `"geminiMode": "live"` with a stored Gemini key to send uploaded images and sampled camera frames to Gemini.
 
 ## Administrator API
 
@@ -54,6 +54,8 @@ Use a Better Auth administrator session for all routes below. JSON responses con
 
 | Endpoint                                  | Behavior                                                                                  |
 | ----------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `GET /api/settings`                       | Read camera list, counting mode, encryption readiness, and masked secret flags            |
+| `PUT /api/settings`                       | Save camera URLs, counting mode, and Gemini key with optimistic `version` locking         |
 | `POST /api/decisions/count`               | Count people in one uploaded image                                                        |
 | `GET /api/cctv/status`                    | Read camera availability, counting mode, selected camera, session state, and latest count |
 | `GET /api/cctv/preview?cameraId=entrance` | Stream the selected camera as MJPEG                                                       |
