@@ -8,13 +8,13 @@ import {
   setResponseHeaders,
 } from "h3";
 import { useCctvWorker } from "../../plugins/cctv";
-import { createErrorResponse } from "../../utils/response";
+import { createErrorResponse, requireAdminSession } from "../../utils/response";
 
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, "Cache-Control", "no-store");
   let camera: ReturnType<CctvWorker["getCamera"]>;
   try {
-    await requireUserSession(event, { user: { role: "admin" } });
+    await requireAdminSession(event);
     const { cameraId } = getQuery(event);
     if (cameraId !== undefined && (typeof cameraId !== "string" || !cameraId)) {
       throw createError({ statusCode: 400, statusMessage: "Specify one camera ID." });

@@ -124,7 +124,9 @@ it("scores 0–10 in a single request and preserves confidence", async () => {
     },
     data: countResult,
   });
-  expect(requireUserSession).toHaveBeenCalledWith(expect.anything(), { user: { role: "admin" } });
+  expect(requireUserSession).toHaveBeenCalledWith(expect.anything(), {
+    rule: expect.any(Function),
+  });
   expect(decide).toHaveBeenCalledTimes(1);
   expect(decide).toHaveBeenCalledWith(
     expect.objectContaining({
