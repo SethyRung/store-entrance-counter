@@ -1,10 +1,10 @@
 # Store Entrance Counter
 
-Store Entrance Counter counts people visible in an uploaded image. It runs on Nuxt 4 with Better Auth and PostgreSQL. Administrators can use the counting API in mock mode or with Gemini.
+Store Entrance Counter counts people visible in an uploaded image or a sampled CCTV frame. It runs on Nuxt 4 with Better Auth, PostgreSQL, and an FFmpeg worker for live RTSP cameras. The browser handles account sign-up and sign-in. Administrators use the API for live previews and counting controls.
 
 ## Local setup
 
-Install Bun and Docker Compose. SVG image uploads require `rsvg-convert` on the server's `PATH`.
+Install Bun and Docker Compose. Install FFmpeg on the Nuxt host for live cameras. SVG image uploads require `rsvg-convert` on the server's `PATH`.
 
 1. Copy `.env.example` to `.env` for a new checkout. Generate a separate persistent value for each secret with `openssl rand -hex 32`.
 
@@ -25,25 +25,43 @@ Install Bun and Docker Compose. SVG image uploads require `rsvg-convert` on the 
 
    Compose publishes PostgreSQL on port `5432`. For Docker-free development, set `DATABASE_DRIVER=pglite`, remove `DATABASE_URL`, and skip the Compose command. Nuxt applies migrations at development startup.
 
-3. Open `/auth` and create an account. The dashboard requires sign-in. A database operator can grant an existing account access to the counting API by updating its role. Sign in again after the update.
+3. Open `/auth` and create an account. The dashboard requires sign-in. A database operator can grant an existing account access to the counting and CCTV APIs by updating its role. Sign in again after the update.
 
    ```sql
    UPDATE "user" SET role = 'admin' WHERE email = 'operator@example.com';
    ```
 
-## Counting settings
+## Cameras and counting mode
 
-The app reads row `1` from PostgreSQL's `app_settings` table. With an empty table, image counting returns a fixed mock count of **3**.
+The app reads row `1` from PostgreSQL's `app_settings` table. With an empty table, image counting returns a fixed mock count of **3**, and the CCTV worker loads an empty camera list.
 
-Provision the row through a database operator. The `value` JSON for image counting can be `{"cameraIds":[],"geminiMode":"mock"}`. Set `geminiMode` to `live` and store the encrypted Gemini API key under `gemini:api-key` in `secrets` to enable Gemini analysis. Use `protectSettings()` and `settingsEncryptionKey()` to prepare the record, and keep the same `NUXT_APP_SECRET` when loading it. [Settings format](server/utils/settings-data.ts) · [Encryption helpers](server/utils/cctv-secrets.ts)
+Provision camera settings through a database operator. The row's `value` JSON stores the camera IDs and counting mode. Its `secrets` JSON stores an encrypted RTSP URL under each camera ID and, for live inference, the encrypted Gemini API key under `gemini:api-key`. Use the repository's `protectSettings()` and `settingsEncryptionKey()` helpers to produce the encrypted record. Keep the same `NUXT_APP_SECRET` when loading it. [Settings format](server/utils/settings-data.ts) · [Encryption helpers](server/utils/cctv-secrets.ts)
+
+For a camera named `entrance`, the stored `value` looks like this.
+
+```json
+{
+  "cameraIds": ["entrance"],
+  "geminiMode": "mock"
+}
+```
+
+Use `"geminiMode": "live"` with a stored Gemini key to send uploaded images and sampled camera frames to Gemini. Run one Nuxt instance for CCTV and restart it after camera configuration changes.
 
 ## Administrator API
 
-Use a Better Auth administrator session for the count endpoint. JSON responses contain `status` with `code`, `message`, `requestId`, and `requestTime`, plus the result in `data`. Errors return the relevant HTTP status with `data: null`.
+Use a Better Auth administrator session for all routes below. JSON responses contain `status` with `code`, `message`, `requestId`, and `requestTime`, plus the result in `data`. Errors return the relevant HTTP status with `data: null`.
+
+| Endpoint                                  | Behavior                                                                                  |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `POST /api/decisions/count`               | Count people in one uploaded image                                                        |
+| `GET /api/cctv/status`                    | Read camera availability, counting mode, selected camera, session state, and latest count |
+| `GET /api/cctv/preview?cameraId=entrance` | Stream the selected camera as MJPEG                                                       |
+| `POST /api/cctv/control`                  | Start, pause, resume, or stop counting                                                    |
 
 ### Count people in an image
 
-Send an image to `POST /api/decisions/count` as the request body with its media type. The limit is 8 MiB. Supported formats are JPEG, PNG, WebP, HEIC, HEIF, GIF, BMP, TIFF, and SVG.
+Send the image as the request body with its media type. The limit is 8 MiB. Supported formats are JPEG, PNG, WebP, HEIC, HEIF, GIF, BMP, TIFF, and SVG.
 
 Set `ADMIN_COOKIE_JAR` to the path of a private curl cookie jar containing an administrator session.
 
@@ -55,6 +73,21 @@ curl --fail-with-body http://localhost:3000/api/decisions/count \
 ```
 
 The `X-Count-Mode` header reports `mock` or `live`. On success, `data` contains `count`, `overLimit`, and the confidence scores. Live counting uses one Gemini Decisions request for 0–10 people and a second request for 11–100. Above 100, `overLimit` is true and `count` is null. Gemini safety blocks return HTTP 400 with the provider code and message in `details`.
+
+### Control live counting
+
+Start on a specific camera by sending JSON.
+
+```sh
+curl --fail-with-body http://localhost:3000/api/cctv/control \
+  --cookie "$ADMIN_COOKIE_JAR" \
+  -H 'Content-Type: application/json' \
+  --data '{"action":"start","cameraId":"entrance"}'
+```
+
+Send `{"action":"pause"}`, `{"action":"resume"}`, or `{"action":"stop"}` to control the current session. To switch cameras, stop and start with the new ID. With one configured camera, preview and start can omit the camera ID.
+
+The worker counts one camera while serving previews for multiple cameras. It samples at most once every five seconds with one analysis in flight. Counting continues after clients disconnect. Pause retains the last count, and stop clears it. PostgreSQL stores the requested state and camera ID across server restarts. The latest count is held in memory.
 
 ## Development checks
 
