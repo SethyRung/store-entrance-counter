@@ -58,6 +58,8 @@ Use a Better Auth administrator session for all routes below. JSON responses con
 | `GET /api/cctv/status`                    | Read camera availability, counting mode, selected camera, session state, and latest count |
 | `GET /api/cctv/preview?cameraId=entrance` | Stream the selected camera as MJPEG                                                       |
 | `POST /api/cctv/control`                  | Start, pause, resume, or stop counting                                                    |
+| `PUT /api/customer-entries/:date`         | Save the total customer entries for a store-local day                                     |
+| `GET /api/customer-entries`               | List daily customer entry totals for reports                                              |
 
 ### Count people in an image
 
@@ -88,6 +90,26 @@ curl --fail-with-body http://localhost:3000/api/cctv/control \
 Send `{"action":"pause"}`, `{"action":"resume"}`, or `{"action":"stop"}` to control the current session. To switch cameras, stop and start with the new ID. With one configured camera, preview and start can omit the camera ID.
 
 The worker counts one camera while serving previews for multiple cameras. It samples at most once every five seconds with one analysis in flight. Counting continues after clients disconnect. Pause retains the last count, and stop clears it. PostgreSQL stores the requested state and camera ID across server restarts. The latest count is held in memory.
+
+### Record daily customer entries
+
+Use the store's local calendar date in `YYYY-MM-DD` format. Submit the confirmed total of customers who entered through the door that day. An operator or a doorway counter can submit this total. The image and CCTV endpoints count people visible in a frame.
+
+```sh
+curl --fail-with-body -X PUT http://localhost:3000/api/customer-entries/2026-12-20 \
+  --cookie "$ADMIN_COOKIE_JAR" \
+  -H 'Content-Type: application/json' \
+  --data '{"entries":42}'
+```
+
+Each date has one row in `daily_customer_counts`. Sending another total for that date replaces it, so a retry with the same total leaves both the count and `updatedAt` intact. Optionally include `"expectedUpdatedAt"` (the row's prior `updatedAt` timestamp, or `null` to require a new row) to reject stale concurrent writes with HTTP 409. Send zero for a day with zero entries.
+
+```sh
+curl --fail-with-body 'http://localhost:3000/api/customer-entries?from=2026-12-01&to=2026-12-31' \
+  --cookie "$ADMIN_COOKIE_JAR"
+```
+
+Both date filters are optional and inclusive. The API returns the recorded days in date order in `data`, with `date`, `entries`, and `updatedAt` for each row. Unreported days are omitted.
 
 ## Development checks
 
