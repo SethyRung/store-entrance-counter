@@ -25,6 +25,8 @@ NuxtHub uses `DATABASE_URL` to reach PostgreSQL on `127.0.0.1:5433`. If you chan
 
 Set `NUXT_BETTER_AUTH_SECRET` to a persistent secret generated with `openssl rand -hex 32`. Set `NUXT_PUBLIC_SITE_URL` to the exact origin users open. Nuxt applies the auth migrations when you start the development server.
 
+Create an account at `/auth`, then sign in.
+
 ## Count people in an image
 
 Set `NUXT_GEMINI_API_KEY` on the server. Send one image up to 8 MiB as the request body with its media type. Accepted types are `image/jpeg` (also `image/jpg`), `image/png`, `image/webp`, `image/heic`, `image/heif`, `image/gif`, `image/bmp`, `image/tiff`, and `image/svg+xml`.

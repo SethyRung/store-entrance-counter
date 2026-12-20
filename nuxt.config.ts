@@ -40,6 +40,12 @@ export default defineNuxtConfig({
 
   auth: {
     schema: { casing: "snake_case" },
+    redirects: { login: "/auth", guest: "/", authenticated: "/", logout: "/auth" },
+  },
+
+  routeRules: {
+    "/": { auth: "user" },
+    "/auth": { auth: "guest" },
   },
 
   vite: {

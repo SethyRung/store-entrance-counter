@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { NavigationMenuItem } from "@nuxt/ui";
 
+const { user, signOut } = useUserSession();
+
 const navItems = computed<NavigationMenuItem[][]>(() => [
   [
     {
@@ -34,6 +36,18 @@ const navItems = computed<NavigationMenuItem[][]>(() => [
 
       <template #default="{ collapsed }">
         <UNavigationMenu :collapsed="collapsed" :items="navItems" orientation="vertical" />
+      </template>
+
+      <template #footer="{ collapsed }">
+        <div v-if="user" class="flex w-full items-center justify-between gap-2">
+          <span v-if="!collapsed" class="truncate text-sm">{{ user.name }}</span>
+          <UButton
+            icon="i-lucide-log-out"
+            variant="ghost"
+            aria-label="Sign out"
+            @click="signOut()"
+          />
+        </div>
       </template>
     </UDashboardSidebar>
 
