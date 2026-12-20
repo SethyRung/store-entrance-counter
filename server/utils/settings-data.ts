@@ -18,24 +18,43 @@ export const settingsInput = z
   })
   .refine((input) => input.geminiMode !== "live" || Boolean(input.geminiApiKey));
 
-const storedSettings = z.object({ cameraIds: z.array(cameraId), geminiMode });
+const cameraLabel = z.string().trim().min(1).max(100);
+
+export const storedSettingsSchema = z.object({
+  cameraIds: z.array(cameraId),
+  cameraLabels: z.record(cameraId, cameraLabel).optional(),
+  geminiMode,
+});
 type SettingsRecord = Pick<typeof appSettings.$inferSelect, "value" | "secrets">;
 
-export function protectSettings(input: z.infer<typeof settingsInput>, key: Buffer): SettingsRecord {
+export function protectSettings(
+  input: z.infer<typeof settingsInput>,
+  key: Buffer,
+  options?: {
+    cameraOrder?: readonly string[];
+    cameraLabels?: Readonly<Record<string, string>>;
+  },
+): SettingsRecord {
   const secrets = Object.fromEntries(
     Object.entries(input.cameras).map(([id, url]) => [id, encryptSettingSecret(url, id, key)]),
   );
   if (input.geminiApiKey) {
     secrets[geminiKeyName] = encryptSettingSecret(input.geminiApiKey, geminiKeyName, key);
   }
+  const cameraIds = options?.cameraOrder ? [...options.cameraOrder] : Object.keys(input.cameras);
+  const hasLabels = options?.cameraLabels && Object.keys(options.cameraLabels).length > 0;
   return {
-    value: { cameraIds: Object.keys(input.cameras), geminiMode: input.geminiMode },
+    value: {
+      cameraIds,
+      ...(hasLabels ? { cameraLabels: { ...options.cameraLabels } } : {}),
+      geminiMode: input.geminiMode,
+    },
     secrets,
   };
 }
 
 export function revealSettings(record: SettingsRecord, key: Buffer) {
-  const { cameraIds, geminiMode } = storedSettings.parse(record.value);
+  const { cameraIds, geminiMode } = storedSettingsSchema.parse(record.value);
   const credentials = record.secrets;
   const cameras = Object.fromEntries(
     cameraIds.map((id) => [

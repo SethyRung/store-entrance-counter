@@ -1,22 +1,229 @@
+import { randomUUID } from "node:crypto";
 import { db } from "hub:db";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { createError } from "h3";
+import type { AdminSettingsResponse, SettingsUpdateInput } from "../../shared/utils/settings";
+import { rtspUrlSchema } from "../../shared/utils/settings";
 import { appSettings } from "../db/schema";
+import { settingsEncryptionKey } from "./cctv-secrets";
+import { protectSettings, revealSettings, storedSettingsSchema } from "./settings-data";
 
-export async function loadAppSettings() {
+export interface RuntimeAppSettings {
+  cameras: Record<string, string>;
+  cameraIds?: string[];
+  cameraLabels?: Record<string, string>;
+  geminiMode: "mock" | "live";
+  geminiApiKey?: string;
+}
+
+type SettingsReloader = (settings: RuntimeAppSettings) => unknown | Promise<unknown>;
+
+let reloader: SettingsReloader | undefined;
+
+export function registerSettingsReloader(handler?: SettingsReloader) {
+  reloader = handler;
+}
+
+function getAppSecret() {
+  return import.meta.dev && process.env.NUXT_APP_SECRET_GENERATED === "1"
+    ? ""
+    : (useRuntimeConfig().appSecret ?? "");
+}
+
+export function trySettingsEncryptionKey() {
+  const secret = getAppSecret();
+  if (secret.length < 32) return null;
+  return settingsEncryptionKey(secret);
+}
+
+export async function loadAppSettings(): Promise<RuntimeAppSettings> {
   const [row] = await db.select().from(appSettings).where(eq(appSettings.id, 1));
-  if (!row) return { cameras: {}, geminiMode: "mock" as const };
+  if (!row) return { cameras: {}, cameraIds: [], cameraLabels: {}, geminiMode: "mock" };
 
   try {
-    const appSecret =
-      import.meta.dev && process.env.NUXT_APP_SECRET_GENERATED === "1"
-        ? ""
-        : useRuntimeConfig().appSecret;
-    return revealSettings(row, settingsEncryptionKey(appSecret));
+    const revealed = revealSettings(row, settingsEncryptionKey(getAppSecret()));
+    const { cameraIds, cameraLabels } = storedSettingsSchema.parse(row.value);
+    return { ...revealed, cameraIds, cameraLabels: cameraLabels ?? {} };
   } catch {
     throw createError({
       statusCode: 503,
       statusMessage: "Could not read saved settings. Check NUXT_APP_SECRET.",
     });
   }
+}
+
+function formatAdminSettings(
+  row: typeof appSettings.$inferSelect | undefined,
+  encryptionReady: boolean,
+): AdminSettingsResponse {
+  if (!row) {
+    return {
+      geminiMode: "mock",
+      hasGeminiApiKey: false,
+      cameras: [],
+      version: 0,
+      encryptionReady,
+      updatedAt: null,
+      updatedBy: null,
+    };
+  }
+
+  const parsed = storedSettingsSchema.safeParse(row.value);
+  if (!parsed.success) {
+    throw createError({
+      statusCode: 503,
+      statusMessage: "Could not read saved settings format.",
+    });
+  }
+
+  const labels = parsed.data.cameraLabels ?? {};
+  return {
+    geminiMode: parsed.data.geminiMode,
+    hasGeminiApiKey: Boolean(row.secrets["gemini:api-key"]),
+    cameras: parsed.data.cameraIds.map((id) => ({
+      id,
+      label: labels[id] ?? id,
+      hasUrl: Boolean(row.secrets[id]),
+    })),
+    version: row.version,
+    encryptionReady,
+    updatedAt: row.updatedAt.toISOString(),
+    updatedBy: row.updatedBy ?? null,
+  };
+}
+
+export async function getAdminSettings(): Promise<AdminSettingsResponse> {
+  const [row] = await db.select().from(appSettings).where(eq(appSettings.id, 1)).limit(1);
+  return formatAdminSettings(row, Boolean(trySettingsEncryptionKey()));
+}
+
+export async function saveAdminSettings(
+  input: SettingsUpdateInput,
+  userId: string | null,
+): Promise<AdminSettingsResponse> {
+  const key = trySettingsEncryptionKey();
+  if (!key) {
+    throw createError({
+      statusCode: 503,
+      statusMessage:
+        "Set a persistent NUXT_APP_SECRET of at least 32 characters before saving settings.",
+    });
+  }
+
+  const [existingRow] = await db.select().from(appSettings).where(eq(appSettings.id, 1)).limit(1);
+  const currentVersion = existingRow?.version ?? 0;
+  if (currentVersion !== input.version) {
+    throw createError({
+      statusCode: 409,
+      statusMessage: "Settings changed elsewhere. Reload before saving.",
+    });
+  }
+
+  let existing: RuntimeAppSettings = { cameras: {}, geminiMode: "mock" };
+  if (existingRow) {
+    try {
+      existing = revealSettings(existingRow, key);
+    } catch {
+      throw createError({
+        statusCode: 503,
+        statusMessage: "Could not read saved settings. Check NUXT_APP_SECRET.",
+      });
+    }
+  }
+
+  const nextGeminiApiKey = input.clearGeminiApiKey
+    ? undefined
+    : input.geminiApiKey || existing.geminiApiKey;
+
+  if (input.geminiMode === "live" && !nextGeminiApiKey) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: "Enter a Gemini API key before switching to live mode.",
+    });
+  }
+
+  const usedIds = new Set(
+    input.cameras.map((cam) => cam.id).filter((id): id is string => Boolean(id)),
+  );
+  const nextCameraId = () => {
+    let id: string;
+    do {
+      id = `cam_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+    } while (usedIds.has(id));
+    usedIds.add(id);
+    return id;
+  };
+
+  const cameraIds: string[] = [];
+  const cameraLabels: Record<string, string> = {};
+  const mergedCameras: Record<string, string> = {};
+
+  for (const cam of input.cameras) {
+    const id = cam.id ?? nextCameraId();
+    cameraIds.push(id);
+    cameraLabels[id] = cam.label;
+
+    if (cam.rtspUrl) {
+      const urlCheck = rtspUrlSchema.safeParse(cam.rtspUrl);
+      if (!urlCheck.success) {
+        throw createError({
+          statusCode: 400,
+          statusMessage: `Camera "${cam.label}": ${urlCheck.error.issues[0]?.message ?? "Invalid RTSP URL."}`,
+        });
+      }
+      mergedCameras[id] = urlCheck.data;
+    } else if (existing.cameras[id]) {
+      mergedCameras[id] = existing.cameras[id]!;
+    } else {
+      throw createError({
+        statusCode: 400,
+        statusMessage: `Enter an RTSP URL for new camera "${cam.label}".`,
+      });
+    }
+  }
+
+  const nextRuntimeSettings: RuntimeAppSettings = {
+    cameras: mergedCameras,
+    cameraIds,
+    cameraLabels,
+    geminiMode: input.geminiMode,
+    geminiApiKey: nextGeminiApiKey,
+  };
+  const protectedRecord = protectSettings(nextRuntimeSettings, key, {
+    cameraOrder: cameraIds,
+    cameraLabels,
+  });
+
+  const [saved] =
+    input.version === 0
+      ? await db
+          .insert(appSettings)
+          .values({
+            id: 1,
+            ...protectedRecord,
+            version: 1,
+            updatedBy: userId,
+          })
+          .onConflictDoNothing({ target: appSettings.id })
+          .returning()
+      : await db
+          .update(appSettings)
+          .set({
+            ...protectedRecord,
+            version: input.version + 1,
+            updatedAt: new Date(),
+            updatedBy: userId,
+          })
+          .where(and(eq(appSettings.id, 1), eq(appSettings.version, input.version)))
+          .returning();
+
+  if (!saved) {
+    throw createError({
+      statusCode: 409,
+      statusMessage: "Settings changed elsewhere. Reload before saving.",
+    });
+  }
+
+  await reloader?.(nextRuntimeSettings);
+  return formatAdminSettings(saved, true);
 }

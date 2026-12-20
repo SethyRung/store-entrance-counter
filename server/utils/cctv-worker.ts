@@ -9,6 +9,7 @@ export type CountingSession = Pick<typeof cctvSession.$inferSelect, "state" | "c
 type Count = Awaited<ReturnType<NonNullable<PeopleCounter["count"]>>>;
 type WorkerOptions = {
   cameras: ReadonlyMap<string, CctvCamera>;
+  cameraLabels?: ReadonlyMap<string, string>;
   counter: PeopleCounter;
   load: () => Promise<CountingSession>;
   save: (session: CountingSession) => Promise<void>;
@@ -57,6 +58,7 @@ export class CctvWorker {
       cameraId,
       cameras: Array.from(this.options.cameras, ([id, source]) => ({
         id,
+        label: this.options.cameraLabels?.get(id) ?? id,
         status: source.status(),
       })),
       countMode: this.options.counter.mode,
@@ -121,6 +123,33 @@ export class CctvWorker {
     clearInterval(this.#timer);
     for (const camera of this.options.cameras.values()) camera.close();
     this.#analysis?.abort();
+  }
+
+  reload(apply: () => void) {
+    const task = this.#commands.then(async () => {
+      apply();
+      if (this.#session && !this.#closed) {
+        const invalidCamera =
+          !this.#session.cameraId || !this.options.cameras.has(this.#session.cameraId);
+        const missingCounter = !this.options.counter.count;
+        if (this.#session.state !== "stopped" && (invalidCamera || missingCounter)) {
+          const stopped: CountingSession = { state: "stopped", cameraId: null };
+          this.#session = stopped;
+          this.#latest = null;
+          await this.options.save(stopped).catch(() => {});
+        }
+      }
+      this.#analysis?.abort();
+      this.#countError = false;
+      this.#sampleAt = 0;
+      this.#tick();
+      return this.status();
+    });
+    this.#commands = task.then(
+      () => {},
+      () => {},
+    );
+    return task;
   }
 
   #tick() {
