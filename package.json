@@ -8,14 +8,17 @@
     "generate": "nuxt generate",
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
+    "db:generate": "nuxt-hub db generate",
+    "db:migrate": "nuxt-hub db migrate",
+    "db:drop": "nuxt-hub db drop",
+    "test": "vitest run",
+    "test:integration": "bun test/e2e/rag.ts",
+    "test:watch": "vitest",
     "typecheck": "nuxt typecheck",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "fmt": "oxfmt",
-    "fmt:check": "oxfmt --check",
-    "test": "vitest",
-    "test:unit": "vitest --project unit",
-    "test:nuxt": "vitest --project nuxt"
+    "fmt:check": "oxfmt --check"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.17",

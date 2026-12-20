@@ -36,6 +36,7 @@ export default defineNuxtConfig({
 
   runtimeConfig: {
     geminiApiKey: "",
+    appSecret: "",
   },
 
   auth: {
