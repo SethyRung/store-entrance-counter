@@ -15,6 +15,13 @@
       "when": 1797759543462,
       "tag": "0001_brainy_steve_rogers",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797764677173,
+      "tag": "0002_glossy_toro",
+      "breakpoints": true
     }
   ]
 }
