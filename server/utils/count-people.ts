@@ -4,20 +4,36 @@ import { createError } from "h3";
 import { z } from "zod";
 import type { ImageInput } from "./read-image";
 
-const MAX_COUNT = 10;
-const criteria = Array.from(
-  { length: MAX_COUNT + 1 },
-  (_, count) => `${count} ${count === 1 ? "person" : "people"}`,
+const MAX_COUNT = 100;
+const RANGE_SIZE = 10;
+const baseRange = { min: 0, max: RANGE_SIZE };
+const ranges = [
+  baseRange,
+  ...Array.from({ length: MAX_COUNT / RANGE_SIZE - 1 }, (_, index) => ({
+    min: (index + 1) * RANGE_SIZE + 1,
+    max: (index + 2) * RANGE_SIZE,
+  })),
+];
+type CountRange = (typeof ranges)[number];
+const rangeId = ({ min, max }: CountRange) => `${min}_${max}`;
+const rangeCriteria = Object.fromEntries(
+  ranges.map((range) => [rangeId(range), `${range.min}–${range.max} people`]),
 );
+const countCriteria = (range: CountRange) =>
+  Array.from({ length: range.max - range.min + 1 }, (_, index) => {
+    const count = range.min + index;
+    return `${count} ${count === 1 ? "person" : "people"}`;
+  });
+const baseCriteria = countCriteria(baseRange);
 const probability = z.number().min(0).max(1);
-const answersSchema = z.object({
+const limitAnswerSchema = z.object({
   over_limit: z.object({ type: z.literal("noul"), noul: probability, confidence: probability }),
-  people_count: z.object({
-    type: z.literal("score"),
+});
+const rangeAnswerSchema = z.object({
+  people_range: z.object({
+    type: z.literal("choice"),
+    choice: z.string(),
     confidence: probability,
-    probabilities: z
-      .partialRecord(z.enum(Object.keys(criteria)), probability)
-      .refine((probabilities) => Object.values(probabilities).some((value) => (value ?? 0) > 0)),
   }),
 });
 const geminiErrorSchema = z.object({
@@ -33,6 +49,34 @@ const safetyPayloadSchema = z.union([
   z.object({ error: safetyDetailsSchema }).transform(({ error }) => error),
   safetyDetailsSchema,
 ]);
+
+function parseCountScore(answers: Decisions.CreateDecisionResponse["answers"], criteria: string[]) {
+  const scoreAnswer = z
+    .object({
+      people_count: z.object({
+        type: z.literal("score"),
+        confidence: probability,
+        probabilities: z
+          .partialRecord(z.enum(Object.keys(criteria)), probability)
+          .refine((probabilities) =>
+            Object.values(probabilities).some((value) => (value ?? 0) > 0),
+          ),
+      }),
+    })
+    .safeParse(answers);
+  if (!scoreAnswer.success) {
+    throw createError({ statusCode: 502, statusMessage: "Gemini did not return a valid count." });
+  }
+
+  const count = scoreAnswer.data.people_count;
+  let mostLikely = 0;
+  for (let level = 1; level < criteria.length; level++) {
+    if ((count.probabilities[level] ?? 0) > (count.probabilities[mostLikely] ?? 0)) {
+      mostLikely = level;
+    }
+  }
+  return { level: mostLikely, confidence: count.confidence };
+}
 
 export async function countPeople(image: ImageInput, apiKey: string) {
   const ai = new GoogleGenAI({ apiKey, apiVersion: "v1beta" });
@@ -70,11 +114,17 @@ export async function countPeople(image: ImageInput, apiKey: string) {
         });
       });
 
-  const response = await ask({
+  const countInstructions = "Count the exact number of people visible in the photo.";
+  const firstResponse = await ask({
     people_count: {
       type: "score",
-      instructions: "Count the exact number of people visible in the photo.",
-      criteria,
+      instructions: countInstructions,
+      criteria: baseCriteria,
+    },
+    people_range: {
+      type: "choice",
+      instructions: "Which range contains the total number of people visible in the photo?",
+      criteria: rangeCriteria,
     },
     over_limit: {
       type: "noul",
@@ -82,22 +132,55 @@ export async function countPeople(image: ImageInput, apiKey: string) {
     },
   });
 
-  const answers = answersSchema.safeParse(response.answers);
-  if (!answers.success) {
-    throw createError({ statusCode: 502, statusMessage: "Gemini did not return a valid count." });
+  const limitAnswer = limitAnswerSchema.safeParse(firstResponse.answers);
+  if (!limitAnswer.success) {
+    throw createError({
+      statusCode: 502,
+      statusMessage: "Gemini did not return a valid count limit.",
+    });
   }
 
-  const { people_count: count, over_limit: limit } = answers.data;
-  const overLimit = limit.noul > 0.5;
-  let mostLikely = 0;
-  for (let level = 1; level < criteria.length; level++) {
-    if ((count.probabilities[level] ?? 0) > (count.probabilities[mostLikely] ?? 0)) {
-      mostLikely = level;
-    }
+  const limit = limitAnswer.data.over_limit;
+  if (limit.noul > 0.5) {
+    return {
+      count: null,
+      overLimit: true,
+      rangeConfidence: null,
+      countConfidence: null,
+      overLimitConfidence: limit.confidence,
+    };
   }
+
+  const rangeAnswer = rangeAnswerSchema.safeParse(firstResponse.answers);
+  const range =
+    rangeAnswer.success &&
+    ranges.find((item) => rangeId(item) === rangeAnswer.data.people_range.choice);
+  if (!rangeAnswer.success || !range) {
+    throw createError({
+      statusCode: 502,
+      statusMessage: "Gemini did not return a valid count range.",
+    });
+  }
+
+  let count: ReturnType<typeof parseCountScore>;
+  if (range === baseRange) {
+    count = parseCountScore(firstResponse.answers, baseCriteria);
+  } else {
+    const criteria = countCriteria(range);
+    const scoreResponse = await ask({
+      people_count: {
+        type: "score",
+        instructions: countInstructions,
+        criteria,
+      },
+    });
+    count = parseCountScore(scoreResponse.answers, criteria);
+  }
+
   return {
-    count: overLimit ? null : mostLikely,
-    overLimit,
+    count: range.min + count.level,
+    overLimit: false,
+    rangeConfidence: rangeAnswer.data.people_range.confidence,
     countConfidence: count.confidence,
     overLimitConfidence: limit.confidence,
   };

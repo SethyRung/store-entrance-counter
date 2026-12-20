@@ -18,9 +18,8 @@ const png = Buffer.from(
   "base64",
 );
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>';
-const answer = {
+const scoreAnswer = {
   answers: {
-    over_limit: { type: "noul", noul: 0.02, confidence: 0.98 },
     people_count: {
       type: "score",
       score: 7.6,
@@ -29,9 +28,17 @@ const answer = {
     },
   },
 };
+const rangeAnswer = {
+  answers: {
+    over_limit: { type: "noul", noul: 0.02, confidence: 0.98 },
+    people_range: { type: "choice", choice: "0_10", confidence: 0.81 },
+    ...scoreAnswer.answers,
+  },
+};
 const countResult = {
   count: 10,
   overLimit: false,
+  rangeConfidence: 0.81,
   countConfidence: 0.63,
   overLimitConfidence: 0.98,
 };
@@ -52,7 +59,9 @@ afterAll(async () => {
 
 beforeEach(() => {
   vi.stubGlobal("useRuntimeConfig", () => ({ geminiApiKey: "test" }));
-  decide.mockResolvedValue(answer);
+  decide.mockImplementation(async ({ questions }) =>
+    "people_range" in questions ? rangeAnswer : scoreAnswer,
+  );
 });
 
 afterEach(() => {
@@ -83,14 +92,14 @@ function mockSvgRender(error: NodeJS.ErrnoException | null) {
   }));
 }
 
-it("uses the most probable exact count through 10 and returns both confidence values", async () => {
+it("scores 0–10 in a single request and preserves confidence", async () => {
   expect(await (await send(jpeg, "image/jpg")).json()).toEqual(countResult);
   expect(decide).toHaveBeenCalledTimes(1);
   expect(decide).toHaveBeenCalledWith(
     expect.objectContaining({
       model: "gemini-decision-2",
       input: [{ type: "image", data: "/9j/2Q==", mime_type: "image/jpeg", resolution: "medium" }],
-      questions: expect.objectContaining({
+      questions: {
         people_count: expect.objectContaining({
           type: "score",
           criteria: Array.from(
@@ -98,23 +107,107 @@ it("uses the most probable exact count through 10 and returns both confidence va
             (_, count) => `${count} ${count === 1 ? "person" : "people"}`,
           ),
         }),
+        people_range: expect.objectContaining({
+          type: "choice",
+          criteria: Object.fromEntries([
+            ["0_10", "0–10 people"],
+            ...Array.from({ length: 9 }, (_, index) => {
+              const start = 11 + index * 10;
+              return [`${start}_${start + 9}`, `${start}–${start + 9} people`];
+            }),
+          ]),
+        }),
         over_limit: expect.objectContaining({
           type: "noul",
-          instructions: expect.stringContaining("more than 10"),
+          instructions: expect.stringContaining("more than 100"),
         }),
-      }),
+      },
     }),
     expect.any(Object),
   );
+});
+
+it.each([
+  ["11_20", 11, 0, 11],
+  ["31_40", 31, 5, 36],
+  ["91_100", 91, 9, 100],
+])(
+  "ignores the first score and maps a zero-based score in range %s to the exact count",
+  async (choice, min, level, count) => {
+    decide
+      .mockResolvedValueOnce({
+        answers: {
+          ...rangeAnswer.answers,
+          people_range: { type: "choice", choice, confidence: 0.77 },
+        },
+      })
+      .mockResolvedValueOnce({
+        answers: {
+          people_count: { type: "score", confidence: 0.63, probabilities: { [level]: 1 } },
+        },
+      });
+    expect(await (await send(jpeg)).json()).toEqual({
+      ...countResult,
+      count,
+      rangeConfidence: 0.77,
+    });
+    expect(decide).toHaveBeenCalledTimes(2);
+    const first = decide.mock.calls[0]?.[0];
+    const second = decide.mock.calls[1]?.[0];
+    expect(second.input).toEqual(first.input);
+    expect(second.questions.people_count.criteria).toEqual(
+      Array.from({ length: 10 }, (_, index) => `${min + index} people`),
+    );
+  },
+);
+
+it("counts 11–100 even when the first response omits people_count", async () => {
+  decide
+    .mockResolvedValueOnce({
+      answers: {
+        over_limit: rangeAnswer.answers.over_limit,
+        people_range: { type: "choice", choice: "11_20", confidence: 0.77 },
+      },
+    })
+    .mockResolvedValueOnce({
+      answers: { people_count: { type: "score", confidence: 0.63, probabilities: { "0": 1 } } },
+    });
+  expect(await (await send(jpeg)).json()).toEqual({
+    ...countResult,
+    count: 11,
+    rangeConfidence: 0.77,
+  });
+  expect(decide).toHaveBeenCalledTimes(2);
+});
+
+it("skips scoring on overflow and returns the overflow confidence", async () => {
   decide.mockResolvedValueOnce({
-    answers: { ...answer.answers, over_limit: { type: "noul", noul: 0.51, confidence: 0.51 } },
+    answers: { over_limit: { type: "noul", noul: 0.51, confidence: 0.51 } },
+  });
+  expect(await (await send(jpeg)).json()).toEqual({
+    count: null,
+    overLimit: true,
+    rangeConfidence: null,
+    countConfidence: null,
+    overLimitConfidence: 0.51,
+  });
+  expect(decide).toHaveBeenCalledTimes(1);
+});
+
+it("returns zero when the first score level wins at the overflow threshold", async () => {
+  decide.mockResolvedValueOnce({
+    answers: {
+      ...rangeAnswer.answers,
+      over_limit: { type: "noul", noul: 0.5, confidence: 0.5 },
+      people_count: { ...scoreAnswer.answers.people_count, probabilities: { "0": 1 } },
+    },
   });
   expect(await (await send(jpeg)).json()).toEqual({
     ...countResult,
-    count: null,
-    overLimit: true,
-    overLimitConfidence: 0.51,
+    count: 0,
+    overLimitConfidence: 0.5,
   });
+  expect(decide).toHaveBeenCalledTimes(1);
 });
 
 it("returns 503 when the Gemini key is missing", async () => {
@@ -147,18 +240,77 @@ it.each([
   });
 });
 
-it("rejects unexpected answer levels and missing confidence", async () => {
-  decide.mockResolvedValueOnce({
-    answers: {
-      ...answer.answers,
-      people_count: { ...answer.answers.people_count, probabilities: { "11": 1 } },
-    },
-  });
+it.each([
+  { people_range: { type: "choice", choice: "101_110", confidence: 0.8 } },
+  { people_range: { type: "choice", choice: "0_10" } },
+  { over_limit: { type: "noul", noul: 0.02 } },
+])("rejects an invalid first answer without scoring (%j)", async (answers) => {
+  decide.mockResolvedValueOnce({ answers: { ...rangeAnswer.answers, ...answers } });
   expect((await send(jpeg)).status).toBe(502);
-  decide.mockResolvedValueOnce({
-    answers: { ...answer.answers, over_limit: { type: "noul", noul: 0.02 } },
-  });
+  expect(decide).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  { type: "score", confidence: 0.8, probabilities: { "11": 1 } },
+  { type: "score", confidence: 0.8, probabilities: {} },
+  { type: "score", confidence: 0.8, probabilities: { "0": 0 } },
+  { type: "score", probabilities: { "0": 1 } },
+])(
+  "rejects an invalid score answer for 0–10 without a second request (%j)",
+  async (people_count) => {
+    decide.mockResolvedValueOnce({
+      answers: { ...rangeAnswer.answers, people_count },
+    });
+    expect((await send(jpeg)).status).toBe(502);
+    expect(decide).toHaveBeenCalledTimes(1);
+  },
+);
+
+it.each([
+  { type: "score", confidence: 0.8, probabilities: { "10": 1 } },
+  { type: "score", confidence: 0.8, probabilities: {} },
+  { type: "score", confidence: 0.8, probabilities: { "0": 0 } },
+  { type: "score", probabilities: { "0": 1 } },
+])("rejects an invalid score answer for 11–20 (%j)", async (people_count) => {
+  decide
+    .mockResolvedValueOnce({
+      answers: {
+        ...rangeAnswer.answers,
+        people_range: { type: "choice", choice: "11_20", confidence: 0.8 },
+      },
+    })
+    .mockResolvedValueOnce({ answers: { people_count } });
   expect((await send(jpeg)).status).toBe(502);
+  expect(decide).toHaveBeenCalledTimes(2);
+});
+
+it("preserves safety errors from the second request", async () => {
+  const details = { code: "image_safety", message: "Image blocked by Gemini." };
+  decide
+    .mockResolvedValueOnce({
+      answers: {
+        ...rangeAnswer.answers,
+        people_range: { type: "choice", choice: "11_20", confidence: 0.8 },
+      },
+    })
+    .mockRejectedValueOnce({ statusCode: 400, error: { error: details } });
+  const response = await send(jpeg);
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({ data: details });
+  expect(decide).toHaveBeenCalledTimes(2);
+});
+
+it("returns 502 for a non-safety error from the second request", async () => {
+  decide
+    .mockResolvedValueOnce({
+      answers: {
+        ...rangeAnswer.answers,
+        people_range: { type: "choice", choice: "11_20", confidence: 0.8 },
+      },
+    })
+    .mockRejectedValueOnce(new Error("Upstream failure"));
+  expect((await send(jpeg)).status).toBe(502);
+  expect(decide).toHaveBeenCalledTimes(2);
 });
 
 it("rejects unsupported, mismatched, and oversized images", async () => {

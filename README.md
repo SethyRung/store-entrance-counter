@@ -35,13 +35,19 @@ curl --fail-with-body http://localhost:3000/api/decisions/count \
   --data-binary @people.jpg
 ```
 
-Example response for seven people:
+Example response for 36 people:
 
 ```json
-{ "count": 7, "overLimit": false, "countConfidence": 0.95, "overLimitConfidence": 0.98 }
+{
+  "count": 36,
+  "overLimit": false,
+  "rangeConfidence": 0.92,
+  "countConfidence": 0.95,
+  "overLimitConfidence": 0.98
+}
 ```
 
-Exact counts range from 0 to 10. When Gemini detects more than ten people, `count` is `null` and `overLimit` is `true`. Both confidence fields are present in either case. Gemini safety blocks return HTTP 400 with the original `code` and `message` in `data`.
+Exact counts range from 0 to 100. The first request scores 0–10 directly alongside range selection (such as 31–40) and >100 overflow detection. Counts in 0–10 finish in that single request; counts in 11–100 score exact counts within the selected range in a second request. If the first request indicates more than 100 people, the endpoint skips any second request and returns `overLimit: true` with `count`, `rangeConfidence`, and `countConfidence` set to `null`. `overLimitConfidence` is present in both cases. Gemini safety blocks return HTTP 400 with the original `code` and `message` in `data`.
 
 ## Verification
 
