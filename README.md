@@ -59,6 +59,7 @@ Use a Better Auth administrator session for all routes below. JSON responses con
 | `PUT /api/settings`                        | Save camera URLs, counting mode, and Gemini key with optimistic `version` locking         |
 | `POST /api/decisions/count`                | Count people in one uploaded image                                                        |
 | `GET /api/cctv/status`                     | Read camera availability, counting mode, selected camera, session state, and latest count |
+| `GET /api/cctv/status/stream`              | Stream worker status, camera states, and latest count updates via SSE                     |
 | `GET /api/cctv/preview?cameraId=entrance`  | Stream the selected camera as MJPEG                                                       |
 | `GET /api/cctv/previews`                   | Stream camera status and JPEG frame updates for all configured cameras via SSE            |
 | `GET /api/cctv/snapshot?cameraId=entrance` | Fetch a single JPEG frame from a configured camera for preview grids                      |

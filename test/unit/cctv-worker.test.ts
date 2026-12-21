@@ -619,3 +619,100 @@ it("streams grid packets via SSE at high default FPS while preview and counting 
     await Promise.all([sse.done, mjpeg.return(undefined)]);
   }
 });
+
+it("pushes worker status SSE updates on control, counting, and reload without waking idle cameras", async () => {
+  vi.useFakeTimers();
+  const entrance = new CctvCamera(async function* (signal) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    if (signal.aborted) return;
+    yield Buffer.from("frame-1");
+    await once(signal, "abort");
+  });
+  const cameras = new Map([["entrance", entrance]]);
+
+  worker = new CctvWorker({
+    cameras,
+    counter: { mode: "mock", count: vi.fn(async () => result) },
+    load: async () => ({ state: "stopped", cameraId: null }),
+    save: async () => {},
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(entrance.status()).toBe("idle");
+
+  const viewing = new AbortController();
+  const sse = collectSse(
+    worker.statusEvents(viewing.signal, { intervalMs: 5000, keepAliveMs: 20_000 }),
+  );
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    const initial = sse.drain();
+    expect(initial.map((e) => e.event)).toEqual(["", "status"]);
+    expect(initial[0]?.raw).toBe("retry: 2000\n\n");
+    expect(initial[1]?.data).toMatchObject({
+      state: "stopped",
+      camera: "idle",
+      cameraId: null,
+      latest: null,
+    });
+    expect(entrance.status()).toBe("idle");
+
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(sse.drain()).toEqual([]);
+
+    await worker.control("start", "entrance");
+    await vi.advanceTimersByTimeAsync(0);
+    const started = sse.drain();
+    expect(started.at(-1)?.data).toMatchObject({
+      state: "running",
+      cameraId: "entrance",
+    });
+
+    await vi.advanceTimersByTimeAsync(250);
+    const counted = sse.drain();
+    expect(counted.at(-1)?.data).toMatchObject({
+      state: "running",
+      cameraId: "entrance",
+      latest: { ...result, capturedAt: expect.any(String) },
+    });
+
+    await worker.reload(() => {
+      cameras.delete("entrance");
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    const reloaded = sse.drain();
+    expect(reloaded.at(-1)?.data).toMatchObject({
+      state: "stopped",
+      camera: "unconfigured",
+      cameras: [],
+      latest: null,
+    });
+  } finally {
+    viewing.abort();
+    await sse.done;
+    entrance.close();
+  }
+});
+
+it("emits status SSE keepalives and closes cleanly on worker shutdown", async () => {
+  vi.useFakeTimers();
+  worker = new CctvWorker({
+    cameras: new Map(),
+    counter: { mode: "mock", count: async () => result },
+    load: async () => ({ state: "stopped", cameraId: null }),
+    save: async () => {},
+  });
+  await vi.advanceTimersByTimeAsync(0);
+
+  const viewing = new AbortController();
+  const sse = collectSse(
+    worker.statusEvents(viewing.signal, { intervalMs: 100, keepAliveMs: 250 }),
+  );
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sse.drain().map((e) => e.event)).toEqual(["", "status"]);
+
+  await vi.advanceTimersByTimeAsync(300);
+  expect(sse.drain().map((e) => e.raw)).toEqual([": keepalive\n\n"]);
+
+  worker.close();
+  await sse.done;
+});

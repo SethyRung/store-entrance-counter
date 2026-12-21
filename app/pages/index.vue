@@ -13,12 +13,13 @@ const {
   error,
   fetchStatus,
   sendControl,
-  startPolling,
-  stopPolling,
+  startStream,
+  stopStream,
 } = useCctvStatus();
 
 const isAdmin = computed(() => isAdminUser(user.value) && !forbidden.value);
 const selectedCameraId = ref("");
+const now = useNow({ scheduler: (cb) => useIntervalFn(cb, 15_000) });
 
 await fetchStatus();
 
@@ -39,11 +40,11 @@ watch(
 );
 
 onMounted(() => {
-  if (isAdmin.value) startPolling(2000);
+  if (isAdmin.value) startStream();
 });
 
 onBeforeUnmount(() => {
-  stopPolling();
+  stopStream();
 });
 
 const metrics = computed(() => {
@@ -51,7 +52,7 @@ const metrics = computed(() => {
   const latest = current?.latest;
   const visibleValue = latest ? (latest.overLimit ? ">100" : String(latest.count ?? 0)) : "—";
   const visibleHint = latest
-    ? `${formatRelativeTime(latest.capturedAt)} · ${current?.countMode ?? "mock"}`
+    ? `${formatRelativeTime(latest.capturedAt, now.value.getTime())} · ${current?.countMode ?? "mock"}`
     : current?.state === "running"
       ? "Waiting for first sample…"
       : "Start worker to sample frames";

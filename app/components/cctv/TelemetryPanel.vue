@@ -6,6 +6,7 @@ const props = defineProps<{
 }>();
 
 const latest = computed(() => props.status?.latest ?? null);
+const now = useNow({ scheduler: (cb) => useIntervalFn(cb, 15_000) });
 
 const confidenceBars = computed(() => {
   if (!latest.value) return [];
@@ -41,7 +42,9 @@ const rows = computed(() => [
   },
   {
     label: "Last sample",
-    value: latest.value ? formatRelativeTime(latest.value.capturedAt) : "No sample yet",
+    value: latest.value
+      ? formatRelativeTime(latest.value.capturedAt, now.value.getTime())
+      : "No sample yet",
     title: latest.value ? formatDateTime(latest.value.capturedAt) : undefined,
   },
 ]);

@@ -33,12 +33,12 @@ export function formatNumber(n: number): string {
   return new Intl.NumberFormat("en-US").format(n);
 }
 
-export function formatRelativeTime(iso: string | null | undefined): string {
+export function formatRelativeTime(iso: string | null | undefined, now = Date.now()): string {
   if (!iso) return "Never";
   const then = new Date(iso).getTime();
   if (Number.isNaN(then)) return "Never";
 
-  const diffSec = Math.round((then - Date.now()) / 1000);
+  const diffSec = Math.round((then - now) / 1000);
   const abs = Math.abs(diffSec);
   if (abs < 60) return "just now";
 

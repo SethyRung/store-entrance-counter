@@ -51,6 +51,7 @@ export class CctvWorker {
   #latest: (Count & { capturedAt: string }) | null = null;
   #countError = false;
   #commands = Promise.resolve();
+  #statusWaiters = new Set<() => void>();
   #timer = setInterval(() => this.#tick(), 250);
 
   constructor(private readonly options: WorkerOptions) {
@@ -136,6 +137,7 @@ export class CctvWorker {
       if (state !== "running") this.#analysis?.abort();
       if (state === "stopped") this.#latest = null;
       this.#tick();
+      this.#notifyStatus();
       return this.status();
     });
     this.#commands = command.then(
@@ -151,6 +153,58 @@ export class CctvWorker {
     clearInterval(this.#timer);
     for (const camera of this.options.cameras.values()) camera.close();
     this.#analysis?.abort();
+    this.#notifyStatus();
+  }
+
+  #notifyStatus() {
+    if (!this.#statusWaiters.size) return;
+    const waiters = Array.from(this.#statusWaiters);
+    this.#statusWaiters.clear();
+    for (const wake of waiters) wake();
+  }
+
+  #waitForStatusChange(signal: AbortSignal, timeoutMs: number): Promise<void> {
+    if (signal.aborted || this.#closed) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        this.#statusWaiters.delete(done);
+        signal.removeEventListener("abort", done);
+        clearTimeout(timer);
+        resolve();
+      };
+      this.#statusWaiters.add(done);
+      signal.addEventListener("abort", done, { once: true });
+      const timer = setTimeout(done, Math.max(0, timeoutMs));
+    });
+  }
+
+  async *statusEvents(
+    signal: AbortSignal,
+    options: { intervalMs?: number; keepAliveMs?: number } = {},
+  ): AsyncGenerator<string> {
+    const intervalMs = options.intervalMs ?? 500;
+    const keepAliveMs = options.keepAliveMs ?? 15_000;
+    const stop = AbortSignal.any([signal, this.#closeController.signal]);
+    if (stop.aborted || this.#closed) return;
+
+    let lastPayload = "";
+    let lastSentAt = Date.now();
+
+    yield "retry: 2000\n\n";
+
+    while (!stop.aborted && !this.#closed) {
+      const payload = JSON.stringify(this.status());
+      if (payload !== lastPayload) {
+        lastPayload = payload;
+        yield `event: status\ndata: ${payload}\n\n`;
+        lastSentAt = Date.now();
+      } else if (Date.now() - lastSentAt >= keepAliveMs) {
+        yield ": keepalive\n\n";
+        lastSentAt = Date.now();
+      }
+
+      await this.#waitForStatusChange(stop, intervalMs);
+    }
   }
 
   async *previewEvents(
@@ -256,6 +310,7 @@ export class CctvWorker {
       this.#countError = false;
       this.#sampleAt = 0;
       this.#tick();
+      this.#notifyStatus();
       return this.status();
     });
     this.#commands = task.then(
@@ -280,6 +335,7 @@ export class CctvWorker {
                 : (session.cameraId ?? this.#defaultCameraId ?? null),
           };
           this.#tick();
+          this.#notifyStatus();
         },
         () => {
           this.#restoreAt = Date.now() + 2000;
@@ -308,9 +364,13 @@ export class CctvWorker {
           if (signal.aborted) return;
           this.#latest = { ...count, capturedAt: new Date(frame.capturedAt).toISOString() };
           this.#countError = false;
+          this.#notifyStatus();
         })
         .catch(() => {
-          if (!signal.aborted) this.#countError = true;
+          if (!signal.aborted) {
+            this.#countError = true;
+            this.#notifyStatus();
+          }
         })
         .finally(() => {
           this.#analysis = undefined;

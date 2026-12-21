@@ -1,8 +1,10 @@
 import type { CctvStatus, CountingAction } from "#shared/types/counter";
 import { isSuccessResponse, type ApiResponse } from "#shared/types/response";
 
-let pollTimer: ReturnType<typeof setInterval> | null = null;
-let pollConsumers = 0;
+let streamConsumers = 0;
+let statusEventSource: EventSource | null = null;
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let stopVisibilityWatch: (() => void) | null = null;
 
 export function useCctvStatus() {
   const { user } = useUserSession();
@@ -79,30 +81,84 @@ export function useCctvStatus() {
     }
   }
 
-  function startPolling(intervalMs = 2000) {
-    if (!import.meta.client) return;
-    pollConsumers++;
-    if (pollTimer) return;
+  function closeStream() {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (statusEventSource) {
+      statusEventSource.close();
+      statusEventSource = null;
+    }
+  }
 
-    const visibility = useDocumentVisibility();
-    watch(visibility, (next) => {
-      if (next === "visible" && isAdminUser(user.value)) {
-        void fetchStatus();
+  function openStream() {
+    if (!import.meta.client || streamConsumers === 0 || !isAdminUser(user.value)) return;
+    closeStream();
+
+    const source = new EventSource("/api/cctv/status/stream");
+    statusEventSource = source;
+
+    source.addEventListener("status", (event) => {
+      if (statusEventSource !== source) return;
+      try {
+        status.value = JSON.parse((event as MessageEvent<string>).data) as CctvStatus;
+        forbidden.value = false;
+        error.value = null;
+      } catch {
+        // Ignore malformed status events.
       }
     });
 
-    pollTimer = setInterval(() => {
-      if (visibility.value === "visible" && isAdminUser(user.value) && !loading.value) {
-        void fetchStatus();
-      }
-    }, intervalMs);
+    source.addEventListener("error", () => {
+      if (statusEventSource !== source || source.readyState !== EventSource.CLOSED) return;
+      closeStream();
+      void fetchStatus().then((data) => {
+        if (
+          streamConsumers === 0 ||
+          forbidden.value ||
+          !isAdminUser(user.value) ||
+          document.visibilityState !== "visible"
+        ) {
+          return;
+        }
+        if (data) {
+          openStream();
+        } else {
+          reconnectTimer = setTimeout(() => {
+            reconnectTimer = null;
+            openStream();
+          }, 3000);
+        }
+      });
+    });
   }
 
-  function stopPolling() {
-    pollConsumers = Math.max(0, pollConsumers - 1);
-    if (pollConsumers === 0 && pollTimer) {
-      clearInterval(pollTimer);
-      pollTimer = null;
+  function startStream() {
+    if (!import.meta.client) return;
+    streamConsumers++;
+    if (streamConsumers > 1) return;
+
+    const visibility = useDocumentVisibility();
+    stopVisibilityWatch = watch(visibility, (next) => {
+      if (next === "visible" && isAdminUser(user.value)) {
+        openStream();
+      } else {
+        closeStream();
+      }
+    });
+
+    if (visibility.value === "visible" && isAdminUser(user.value)) {
+      openStream();
+    }
+  }
+
+  function stopStream() {
+    streamConsumers = Math.max(0, streamConsumers - 1);
+    if (streamConsumers === 0) {
+      closeStream();
+      stopVisibilityWatch?.();
+      stopVisibilityWatch = null;
     }
   }
 
@@ -114,7 +170,7 @@ export function useCctvStatus() {
     error,
     fetchStatus,
     sendControl,
-    startPolling,
-    stopPolling,
+    startStream,
+    stopStream,
   };
 }
