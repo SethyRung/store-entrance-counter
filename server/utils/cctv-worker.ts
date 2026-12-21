@@ -24,12 +24,6 @@ import {
   type WindowPersistence,
 } from "./scoring-queue";
 
-function defaultGridIntervalMs(cameraCount: number) {
-  if (cameraCount <= 4) return 50;
-  if (cameraCount <= 8) return 80;
-  return 125;
-}
-
 function waitForInterval(ms: number, signal: AbortSignal) {
   if (signal.aborted) return Promise.reject(signal.reason);
   return new Promise<void>((resolve, reject) => {
@@ -346,8 +340,16 @@ export class CctvWorker {
 
   async *previewEvents(
     signal: AbortSignal,
-    options: { intervalMs?: number; keepAliveMs?: number } = {},
+    options: {
+      cameraId?: string;
+      cameraIds?: readonly string[];
+      intervalMs?: number;
+      keepAliveMs?: number;
+    } = {},
   ): AsyncGenerator<string> {
+    const { cameraId, cameraIds } = options;
+    const selectedIds = cameraId || cameraIds ? new Set(cameraId ? [cameraId] : cameraIds) : null;
+    const intervalMs = options.intervalMs ?? (cameraId ? 100 : 250);
     const keepAliveMs = options.keepAliveMs ?? 15_000;
     const stop = AbortSignal.any([signal, this.#closeController.signal]);
     if (stop.aborted || this.#closed) return;
@@ -367,7 +369,7 @@ export class CctvWorker {
         }
       }
       for (const [id, entry] of this.options.cameras) {
-        if (!leases.has(id)) {
+        if (!leases.has(id) && (!selectedIds || selectedIds.has(id))) {
           leases.set(id, { entry, release: entry.camera.acquireViewer() });
         }
       }
@@ -383,7 +385,9 @@ export class CctvWorker {
         for (const [id, { entry }] of leases) {
           if (stop.aborted || this.#closed) return;
           const status = entry.camera.status();
-          const frame = entry.camera.gridFrame ?? entry.camera.frame;
+          const frame = cameraId
+            ? entry.camera.frame
+            : (entry.camera.gridFrame ?? entry.camera.frame);
 
           if (status !== lastStatuses.get(id)) {
             lastStatuses.set(id, status);
@@ -414,9 +418,8 @@ export class CctvWorker {
           lastSentAt = Date.now();
         }
 
-        const waitMs = options.intervalMs ?? defaultGridIntervalMs(leases.size);
         try {
-          await waitForInterval(waitMs, stop);
+          await waitForInterval(intervalMs, stop);
         } catch {
           return;
         }

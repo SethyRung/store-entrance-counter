@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import type { CctvStatus } from "#shared/types/counter";
+import type {
+  CctvPreviewFrameEvent,
+  CctvPreviewStatusEvent,
+  CctvStatus,
+} from "#shared/types/counter";
 import { MAX_ENTRANCE_WINDOW_COUNT } from "#shared/utils/settings";
 
 const props = defineProps<{
@@ -11,12 +15,12 @@ const emit = defineEmits<{
   "update:selectedCameraId": [value: string];
 }>();
 
-const mounted = ref(false);
-const manuallyDisconnected = ref(false);
 const previewActive = ref(false);
 const streamKey = ref(0);
 const streamLoading = ref(false);
 const streamError = ref(false);
+const previewCanvas = useTemplateRef("previewCanvas");
+const visibility = useDocumentVisibility();
 
 const cameras = computed(() => props.status?.cameras ?? []);
 const cameraItems = computed(() =>
@@ -27,69 +31,58 @@ const activeLabel = computed(() => activeCamera.value?.label ?? props.selectedCa
 const latestWindow = computed(() => props.status?.latestWindow ?? null);
 
 const previewUrl = computed(() => {
-  if (!previewActive.value || !props.selectedCameraId) return "";
-  return `/api/cctv/preview?cameraId=${encodeURIComponent(props.selectedCameraId)}`;
+  if (!previewActive.value || !activeCamera.value || visibility.value !== "visible") return "";
+  return `/api/cctv/previews?cameraId=${encodeURIComponent(activeCamera.value.id)}`;
 });
 
-watch(
-  () => props.selectedCameraId,
-  (next) => {
-    if (!next) {
-      previewActive.value = false;
+watch([previewUrl, streamKey], ([url], _, onCleanup) => {
+  streamError.value = false;
+  streamLoading.value = Boolean(url);
+  if (!url) return;
+
+  const source = new EventSource(url);
+  let active = true;
+  let decoding = false;
+  source.addEventListener("frame", async (event: MessageEvent<string>) => {
+    if (!active || decoding) return;
+    decoding = true;
+    try {
+      const frame = JSON.parse(event.data) as CctvPreviewFrameEvent;
+      const image = new Image();
+      image.src = `data:${frame.mimeType};base64,${frame.data}`;
+      await image.decode();
+      const canvas = previewCanvas.value;
+      if (!active || !canvas) return;
+      const context = canvas.getContext("2d");
+      if (!context) {
+        onStreamError();
+        return;
+      }
+      if (canvas.width !== image.naturalWidth) canvas.width = image.naturalWidth;
+      if (canvas.height !== image.naturalHeight) canvas.height = image.naturalHeight;
+      context.drawImage(image, 0, 0);
       streamLoading.value = false;
       streamError.value = false;
-      return;
+    } catch {
+      if (active && streamLoading.value) onStreamError();
+    } finally {
+      decoding = false;
     }
-
-    if (previewActive.value) {
-      void reconnectStream();
-    } else if (mounted.value && !manuallyDisconnected.value) {
-      void connectStream();
-    } else {
-      streamError.value = false;
-    }
-  },
-);
-
-watch(cameras, (next) => {
-  if (next.length === 0) {
-    previewActive.value = false;
-    streamLoading.value = false;
-    streamError.value = false;
-  }
+  });
+  source.addEventListener("status", (event: MessageEvent<string>) => {
+    const { status } = JSON.parse(event.data) as CctvPreviewStatusEvent;
+    if (status === "retrying") onStreamError();
+  });
+  source.addEventListener("error", onStreamError);
+  onCleanup(() => {
+    active = false;
+    source.close();
+  });
 });
 
-async function connectStream() {
-  if (!props.selectedCameraId) return;
-  manuallyDisconnected.value = false;
-  streamError.value = false;
-  streamLoading.value = true;
-  previewActive.value = true;
-  await nextTick();
+function connectStream() {
+  previewActive.value = Boolean(props.selectedCameraId);
   streamKey.value++;
-}
-
-function disconnectStream() {
-  manuallyDisconnected.value = true;
-  previewActive.value = false;
-  streamLoading.value = false;
-  streamError.value = false;
-}
-
-async function reconnectStream() {
-  if (!props.selectedCameraId) return;
-  manuallyDisconnected.value = false;
-  previewActive.value = false;
-  streamError.value = false;
-  streamLoading.value = true;
-  await nextTick();
-  previewActive.value = true;
-  streamKey.value++;
-}
-
-function onStreamLoad() {
-  streamLoading.value = false;
-  streamError.value = false;
 }
 
 function onStreamError() {
@@ -97,17 +90,8 @@ function onStreamError() {
   streamError.value = true;
 }
 
-onMounted(() => {
-  mounted.value = true;
-  if (props.selectedCameraId && !manuallyDisconnected.value) {
-    void connectStream();
-  }
-});
-
-onBeforeUnmount(() => {
-  mounted.value = false;
-  previewActive.value = false;
-});
+watch(() => props.selectedCameraId, connectStream);
+onMounted(connectStream);
 </script>
 
 <template>
@@ -164,17 +148,13 @@ onBeforeUnmount(() => {
       v-else
       class="relative aspect-video w-full overflow-hidden rounded-lg border border-default bg-elevated"
     >
-      <ClientOnly>
-        <img
-          v-if="previewActive && previewUrl && !streamError"
-          :key="`${selectedCameraId}-${streamKey}`"
-          :src="previewUrl"
-          :alt="`Live MJPEG preview from camera ${selectedCameraId}`"
-          class="h-full w-full object-contain bg-default"
-          @load="onStreamLoad"
-          @error="onStreamError"
-        />
-      </ClientOnly>
+      <canvas
+        v-show="previewUrl && !streamLoading && !streamError"
+        ref="previewCanvas"
+        role="img"
+        :aria-label="`Live preview from camera ${selectedCameraId}`"
+        class="h-full w-full object-contain bg-default"
+      />
 
       <div
         v-if="!previewActive"
@@ -210,7 +190,7 @@ onBeforeUnmount(() => {
         <div class="space-y-1">
           <p class="text-sm font-medium text-highlighted">Preview stream interrupted</p>
           <p class="max-w-sm text-xs text-muted">
-            Could not receive MJPEG frames from {{ activeLabel }}. Verify FFmpeg and RTSP
+            Could not receive live frames from {{ activeLabel }}. Verify FFmpeg and RTSP
             connectivity.
           </p>
         </div>
@@ -220,7 +200,7 @@ onBeforeUnmount(() => {
           size="sm"
           color="neutral"
           variant="outline"
-          @click="reconnectStream"
+          @click="connectStream"
         />
       </div>
 

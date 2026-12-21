@@ -29,6 +29,8 @@ const RECONNECT_DELAY_MS = 3000;
 const gridLive = ref(true);
 const mounted = ref(false);
 const tiles = reactive<Record<string, TilePreviewState>>({});
+const tileButtons = shallowReactive(new Map<string, HTMLButtonElement>());
+const visibleTiles = reactive(new Set<string>());
 const tileImages = new Map<string, HTMLImageElement>();
 const latestFrameUrls = new Map<string, string>();
 const pendingFrameIds = new Set<string>();
@@ -39,14 +41,32 @@ let rafId: number | null = null;
 const visibility = useDocumentVisibility();
 const cameras = computed(() => props.status?.cameras ?? []);
 const cameraSignature = computed(() => cameras.value.map((cam) => cam.id).join("\0"));
-const shouldStream = computed(
-  () =>
-    import.meta.client &&
-    mounted.value &&
-    gridLive.value &&
-    cameras.value.length > 0 &&
-    visibility.value === "visible",
+const streamUrl = computed(() => {
+  if (!mounted.value || !gridLive.value || visibility.value !== "visible") return "";
+  const ids = cameras.value.filter((cam) => visibleTiles.has(cam.id)).map((cam) => cam.id);
+  return ids.length ? `/api/cctv/previews?cameraIds=${encodeURIComponent(ids.join(","))}` : "";
+});
+
+useIntersectionObserver(
+  () => [...tileButtons.values()],
+  (entries) => {
+    for (const { target, isIntersecting } of entries) {
+      const id = (target as HTMLButtonElement).dataset.cameraId!;
+      if (tileButtons.get(id) !== target) continue;
+      if (isIntersecting) visibleTiles.add(id);
+      else visibleTiles.delete(id);
+    }
+  },
 );
+
+function setTileButton(id: string, el: Element | ComponentPublicInstance | null) {
+  if (el instanceof HTMLButtonElement) {
+    tileButtons.set(id, el);
+  } else {
+    tileButtons.delete(id);
+    visibleTiles.delete(id);
+  }
+}
 
 function badgeColor(cameraStatus: string) {
   if (cameraStatus === "live") return "success" as const;
@@ -55,7 +75,9 @@ function badgeColor(cameraStatus: string) {
 }
 
 function tileStatus(cam: CctvCameraSummary) {
-  return shouldStream.value ? (tiles[cam.id]?.status ?? cam.status) : cam.status;
+  return streamUrl.value && visibleTiles.has(cam.id)
+    ? (tiles[cam.id]?.status ?? cam.status)
+    : cam.status;
 }
 
 function ensureTile(id: string) {
@@ -129,10 +151,10 @@ function closeStream() {
 }
 
 function openStream() {
-  if (!shouldStream.value) return;
+  if (!streamUrl.value) return;
   closeStream();
 
-  const source = new EventSource("/api/cctv/previews");
+  const source = new EventSource(streamUrl.value);
   eventSource = source;
 
   source.addEventListener("frame", (event) => {
@@ -174,7 +196,7 @@ function openStream() {
   source.addEventListener("error", () => {
     if (eventSource !== source || source.readyState !== EventSource.CLOSED) return;
     closeStream();
-    if (shouldStream.value) {
+    if (streamUrl.value) {
       reconnectTimer = setTimeout(() => {
         reconnectTimer = null;
         openStream();
@@ -187,10 +209,8 @@ watch(cameraSignature, () => {
   if (mounted.value) syncTileMap();
 });
 
-watch(shouldStream, (streaming) => {
-  if (!mounted.value) return;
-  syncTileMap();
-  if (streaming) openStream();
+watch(streamUrl, (url) => {
+  if (url) openStream();
   else closeStream();
 });
 
@@ -254,6 +274,8 @@ onBeforeUnmount(() => {
       <button
         v-for="cam in cameras"
         :key="cam.id"
+        :ref="(el) => setTileButton(cam.id, el)"
+        :data-camera-id="cam.id"
         type="button"
         class="group relative aspect-video w-full overflow-hidden rounded-lg border bg-elevated text-left transition-all"
         :class="

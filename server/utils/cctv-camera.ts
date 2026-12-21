@@ -290,6 +290,10 @@ export async function* openCamera(
   const dualPipe = process.platform !== "win32";
   const args = [
     "-nostdin",
+    "-filter_threads",
+    "1",
+    "-filter_complex_threads",
+    "1",
     "-fflags",
     "nobuffer",
     "-flags",
@@ -298,6 +302,8 @@ export async function* openCamera(
     "tcp",
     "-timeout",
     "8000000",
+    "-threads",
+    "2",
     "-i",
     url,
     ...(dualPipe

@@ -444,7 +444,7 @@ function collectSse(stream: AsyncGenerator<string>) {
   };
 }
 
-it("multiplexes preview SSE status and frames for idle cameras and releases leases on abort", async () => {
+it("multiplexes selected grid cameras and releases their leases on abort", async () => {
   vi.useFakeTimers();
   const entrance = new CctvCamera(async function* (signal) {
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -461,11 +461,16 @@ it("multiplexes preview SSE status and frames for idle cameras and releases leas
     yield Buffer.from("checkout-1");
     await once(signal, "abort");
   });
+  const connectStockroom = vi.fn(async function* () {
+    yield Buffer.from("stockroom");
+  });
+  const stockroom = new CctvCamera(connectStockroom);
 
   worker = new CctvWorker({
     cameras: new Map([
       ["entrance", makeCameraEntry("entrance", entrance)],
       ["checkout", makeCameraEntry("checkout", checkout)],
+      ["stockroom", makeCameraEntry("stockroom", stockroom)],
     ]),
     counter: { countWindow: async () => defaultDecision },
     load: async () => ({ state: "stopped", cameraId: null }),
@@ -478,10 +483,15 @@ it("multiplexes preview SSE status and frames for idle cameras and releases leas
 
   const viewing = new AbortController();
   const sse = collectSse(
-    worker.previewEvents(viewing.signal, { intervalMs: 200, keepAliveMs: 5000 }),
+    worker.previewEvents(viewing.signal, {
+      cameraIds: ["entrance", "checkout"],
+      intervalMs: 200,
+      keepAliveMs: 5000,
+    }),
   );
 
   await vi.advanceTimersByTimeAsync(0);
+  expect(connectStockroom).not.toHaveBeenCalled();
   expect(sse.drain().map((e) => (e.event ? { event: e.event, data: e.data } : e.raw))).toEqual([
     "retry: 2000\n\n",
     { event: "status", data: { cameraId: "entrance", status: "connecting" } },
@@ -760,7 +770,7 @@ it("pushes consecutive MJPEG preview frames immediately without polling delay", 
   }
 });
 
-it("streams grid packets via SSE while buffering grid frames for clip encoding", async () => {
+it("streams main and grid packets separately while buffering grid frames for clip encoding", async () => {
   vi.useFakeTimers();
   const entrance = new CctvCamera(async function* (signal) {
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -789,7 +799,8 @@ it("streams grid packets via SSE while buffering grid frames for clip encoding",
   await vi.advanceTimersByTimeAsync(0);
 
   const viewing = new AbortController();
-  const sse = collectSse(worker.previewEvents(viewing.signal));
+  const sse = collectSse(worker.previewEvents(viewing.signal, { cameraIds: ["entrance"] }));
+  const mainSse = collectSse(worker.previewEvents(viewing.signal, { cameraId: "entrance" }));
   const mjpeg = entrance.preview(viewing.signal);
   try {
     await worker.control("start");
@@ -797,12 +808,18 @@ it("streams grid packets via SSE while buffering grid frames for clip encoding",
     sse.drain();
 
     const firstMjpegPromise = mjpeg.next();
-    await vi.advanceTimersByTimeAsync(50);
+    await vi.advanceTimersByTimeAsync(100);
     expect(
       String((await firstMjpegPromise).value)
         .split("\r\n")
         .at(-2),
     ).toBe("main-1");
+    expect(mainSse.events.find((e) => e.event === "frame")?.data).toMatchObject({
+      cameraId: "entrance",
+      data: Buffer.from("main-1").toString("base64"),
+    });
+    expect(sse.events.some((e) => e.event === "frame")).toBe(false);
+    await vi.advanceTimersByTimeAsync(150);
     expect(sse.drain().map((e) => ({ event: e.event, data: e.data }))).toEqual([
       { event: "status", data: { cameraId: "entrance", status: "live" } },
       {
@@ -828,7 +845,7 @@ it("streams grid packets via SSE while buffering grid frames for clip encoding",
     expect(encodeClip).toHaveBeenCalledTimes(1);
   } finally {
     viewing.abort();
-    await Promise.all([sse.done, mjpeg.return(undefined)]);
+    await Promise.all([sse.done, mainSse.done, mjpeg.return(undefined)]);
   }
 });
 
