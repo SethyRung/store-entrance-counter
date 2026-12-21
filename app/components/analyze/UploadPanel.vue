@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CountMode, ImageAnalysisEntry, PeopleCountResult } from "#shared/types/counter";
+import type { ImageAnalysisEntry, PeopleCountResult } from "#shared/types/counter";
 import { isSuccessResponse, type ApiResponse } from "#shared/types/response";
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -69,7 +69,7 @@ async function analyzeImage() {
   validationError.value = "";
 
   try {
-    const response = await $fetch.raw<ApiResponse<PeopleCountResult>>("/api/decisions/count", {
+    const payload = await $fetch<ApiResponse<PeopleCountResult>>("/api/decisions/count", {
       method: "POST",
       body: file,
       headers: {
@@ -77,19 +77,13 @@ async function analyzeImage() {
       },
     });
 
-    const headerMode = response.headers.get("x-count-mode")?.toLowerCase();
-    const mode: CountMode | null =
-      headerMode === "mock" || headerMode === "live" ? headerMode : null;
-    const payload = response._data;
-
-    if (!payload || !isSuccessResponse(payload)) {
-      const errorMessage = payload?.status.message || "Image analysis failed.";
+    if (!isSuccessResponse(payload)) {
+      const errorMessage = payload.status.message || "Image analysis failed.";
       emit("completed", {
         id: crypto.randomUUID(),
         fileName: file.name,
         mimeType,
         bytes: file.size,
-        mode,
         result: null,
         errorMessage,
         analyzedAt: new Date().toISOString(),
@@ -108,13 +102,12 @@ async function analyzeImage() {
       fileName: file.name,
       mimeType,
       bytes: file.size,
-      mode,
       result: payload.data,
       analyzedAt: new Date().toISOString(),
     });
     toast.add({
       title: payload.data.overLimit ? "Count: >100 people" : `Count: ${payload.data.count} people`,
-      description: `${file.name}${mode ? ` · ${mode} mode` : ""}`,
+      description: file.name,
       color: "success",
       icon: "i-lucide-check",
     });
@@ -125,7 +118,6 @@ async function analyzeImage() {
       fileName: file.name,
       mimeType,
       bytes: file.size,
-      mode: null,
       result: null,
       errorMessage: parsed.message,
       safetyDetails: parsed.details,

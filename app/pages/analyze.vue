@@ -25,13 +25,6 @@ function handleCompleted(entry: ImageAnalysisEntry) {
         </template>
 
         <template #right>
-          <UBadge
-            v-if="isAdmin && active?.mode"
-            :color="active.mode === 'live' ? 'primary' : 'neutral'"
-            variant="subtle"
-            :label="`X-Count-Mode: ${active.mode}`"
-            class="hidden sm:inline-flex"
-          />
           <UColorModeButton />
         </template>
       </UDashboardNavbar>

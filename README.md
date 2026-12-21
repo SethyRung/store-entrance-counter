@@ -32,40 +32,47 @@ Install Bun and Docker Compose. Install FFmpeg on the Nuxt host for live cameras
    UPDATE "user" SET role = 'admin' WHERE email = 'operator@example.com';
    ```
 
-## Cameras and counting mode
+## Cameras and counting setup
 
-The app reads row `1` from PostgreSQL's `app_settings` table. With an empty table, image counting returns a fixed mock count of **3**, and the CCTV worker loads an empty camera list.
+The app reads row `1` from PostgreSQL's `app_settings` table. With an empty table, counting is unconfigured until RTSP cameras and a Gemini API key are saved.
 
-Configure RTSP cameras, counting mode (`mock` or `live`), and the Gemini API key in `/settings` (or through `/api/settings`). Saved RTSP URLs and the Gemini API key are encrypted with AES-256-GCM derived from `NUXT_APP_SECRET` (`settingsEncryptionKey()`) before storage in `secrets`, never returned in plaintext over the API, and hot-reloaded into the active CCTV worker without restarting Nuxt. For database operator provisioning, use [Settings format](server/utils/settings-data.ts) and [Encryption helpers](server/utils/cctv-secrets.ts).
+Configure RTSP cameras, doorway calibration (angle, doorway box, `IN` arrow, and notes), clip window settings (`storeTimezone`, duration, overlap, FPS, video resolution/processing), and the Gemini API key in `/settings` (or through `/api/settings`). Saved RTSP URLs and the Gemini API key are encrypted with AES-256-GCM derived from `NUXT_APP_SECRET` (`settingsEncryptionKey()`) before storage in `secrets`, never returned in plaintext over the API, and hot-reloaded into the active CCTV worker without restarting Nuxt. For database operator provisioning, use [Settings format](server/utils/settings-data.ts) and [Encryption helpers](server/utils/cctv-secrets.ts).
 
 For a camera named `entrance`, the stored `value` looks like this.
 
 ```json
 {
   "cameraIds": ["entrance"],
-  "geminiMode": "mock"
+  "counting": {
+    "storeTimezone": "Asia/Bangkok",
+    "clipDurationSec": 30,
+    "clipOverlapSec": 1.5,
+    "clipFps": 3,
+    "videoResolution": "low",
+    "videoProcessing": "auto",
+    "minEntryConfidence": 0.7
+  }
 }
 ```
-
-Use `"geminiMode": "live"` with a stored Gemini key to send uploaded images and sampled camera frames to Gemini.
 
 ## Administrator API
 
 Use a Better Auth administrator session for all routes below. JSON responses contain `status` with `code`, `message`, `requestId`, and `requestTime`, plus the result in `data`. Errors return the relevant HTTP status with `data: null`.
 
-| Endpoint                                   | Behavior                                                                                  |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| `GET /api/settings`                        | Read camera list, counting mode, encryption readiness, and masked secret flags            |
-| `PUT /api/settings`                        | Save camera URLs, counting mode, and Gemini key with optimistic `version` locking         |
-| `POST /api/decisions/count`                | Count people in one uploaded image                                                        |
-| `GET /api/cctv/status`                     | Read camera availability, counting mode, selected camera, session state, and latest count |
-| `GET /api/cctv/status/stream`              | Stream worker status, camera states, and latest count updates via SSE                     |
-| `GET /api/cctv/preview?cameraId=entrance`  | Stream the selected camera as MJPEG                                                       |
-| `GET /api/cctv/previews`                   | Stream camera status and JPEG frame updates for all configured cameras via SSE            |
-| `GET /api/cctv/snapshot?cameraId=entrance` | Fetch a single JPEG frame from a configured camera for preview grids                      |
-| `POST /api/cctv/control`                   | Start, pause, resume, or stop counting                                                    |
-| `PUT /api/customer-entries/:date`          | Save the total customer entries for a store-local day                                     |
-| `GET /api/customer-entries`                | List daily customer entry totals for reports                                              |
+| Endpoint                                   | Behavior                                                                                 |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `GET /api/settings`                        | Read camera list, doorway calibration, counting config, encryption status, and key flags |
+| `PUT /api/settings`                        | Save camera URLs, doorway metadata, counting config, and Gemini key with version locking |
+| `POST /api/decisions/count`                | Count people visible in one uploaded image                                               |
+| `GET /api/cctv/status`                     | Read camera availability, queue depth, latest scored window, and today's walk-in total   |
+| `GET /api/cctv/status/stream`              | Stream worker status, camera states, queue depth, and window updates via SSE             |
+| `GET /api/cctv/preview?cameraId=entrance`  | Stream one camera as MJPEG                                                               |
+| `GET /api/cctv/previews`                   | Stream camera status and JPEG frame updates for all configured cameras via SSE           |
+| `GET /api/cctv/snapshot?cameraId=entrance` | Fetch a single JPEG frame from a configured camera for preview grids and calibration     |
+| `POST /api/cctv/control`                   | Start, pause, resume, or stop entrance group counting                                    |
+| `GET /api/counting-windows`                | List scored clip window metadata and Decision probability distributions by date range    |
+| `PUT /api/customer-entries/:date`          | Manually set or override the total customer entries for a store-local day                |
+| `GET /api/customer-entries`                | List daily customer entry totals for reports                                             |
 
 ### Count people in an image
 
@@ -80,26 +87,26 @@ curl --fail-with-body http://localhost:3000/api/decisions/count \
   --data-binary @people.jpg
 ```
 
-The `X-Count-Mode` header reports `mock` or `live`. On success, `data` contains `count`, `overLimit`, and the confidence scores. Live counting uses one Gemini Decisions request for 0–10 people and a second request for 11–100. Above 100, `overLimit` is true and `count` is null. Gemini safety blocks return HTTP 400 with the provider code and message in `details`.
+Requires a saved Gemini API key. On success, `data` contains `count`, `overLimit`, and the confidence scores. Counting uses one Gemini Decisions request for 0–10 people and a second request for 11–100. Above 100, `overLimit` is true and `count` is null. Gemini safety blocks return HTTP 400 with the provider code and message in `details`.
 
-### Control live counting
+### Control automated entrance counting
 
-Start on a specific camera by sending JSON.
+Start, pause, resume, or stop the entrance group worker by sending JSON:
 
 ```sh
 curl --fail-with-body http://localhost:3000/api/cctv/control \
   --cookie "$ADMIN_COOKIE_JAR" \
   -H 'Content-Type: application/json' \
-  --data '{"action":"start","cameraId":"entrance"}'
+  --data '{"action":"start"}'
 ```
 
-Send `{"action":"pause"}`, `{"action":"resume"}`, or `{"action":"stop"}` to control the current session. To switch cameras, stop and start with the new ID. With one configured camera, preview and start can omit the camera ID.
+Send `{"action":"pause"}`, `{"action":"resume"}`, or `{"action":"stop"}` to control the session.
 
-The worker counts one camera while serving previews for multiple cameras. It samples at most once every five seconds with one analysis in flight. Counting continues after clients disconnect. Pause retains the last count, and stop clears it. PostgreSQL stores the requested state and camera ID across server restarts. The latest count is held in memory.
+The worker buffers synchronized 5–60s clips (default 30s, plus leading context overlap) across all enabled entrance cameras, burns in each camera's doorway box, `IN` arrow, and `[CONTEXT]`/`[COUNT]` phase marker, and dispatches MP4 clips asynchronously to `gemini-decision-2` alongside annotated reference images and door notes. Video buffers are discarded after scoring; window scores and probability distributions are stored in `counting_windows` (`GET /api/counting-windows`), and walk-in counts meeting `minEntryConfidence` atomically increment `daily_customer_counts` for the store timezone date.
 
 ### Record daily customer entries
 
-Use the store's local calendar date in `YYYY-MM-DD` format. Submit the confirmed total of customers who entered through the door that day. An operator or a doorway counter can submit this total. The image and CCTV endpoints count people visible in a frame.
+Automated window scoring increments `daily_customer_counts` directly. Operators can still manually log or override any store-local calendar date in `YYYY-MM-DD` format:
 
 ```sh
 curl --fail-with-body -X PUT http://localhost:3000/api/customer-entries/2026-12-20 \

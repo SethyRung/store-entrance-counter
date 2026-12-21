@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { parseDate, type DateValue } from "@internationalized/date";
-import type { DailyCustomerEntry } from "#shared/types/counter";
+import type {
+  CountingWindowRecord,
+  CountingWindowsPage,
+  DailyCustomerEntry,
+} from "#shared/types/counter";
 import { isSuccessResponse, type ApiResponse } from "#shared/types/response";
 
 useHead({ title: "Daily Entries — Entrance Counter" });
@@ -9,7 +13,7 @@ const route = useRoute();
 const router = useRouter();
 const toast = useToast();
 const { user } = useUserSession();
-const { forbidden } = useCctvStatus();
+const { status, forbidden, fetchStatus } = useCctvStatus();
 
 const isAdmin = computed(() => isAdminUser(user.value) && !forbidden.value);
 
@@ -27,7 +31,11 @@ const toDate = ref(formatLocalDate());
 const activePreset = ref<PresetKey | "">("30d");
 
 const entries = ref<DailyCustomerEntry[]>([]);
+const windows = ref<CountingWindowRecord[]>([]);
+const windowsTotal = ref(0);
+const windowsHasMore = ref(false);
 const loading = ref(false);
+const loadingMoreWindows = ref(false);
 const fetchError = ref<string | null>(null);
 
 const modalOpen = ref(false);
@@ -38,6 +46,9 @@ const rangeInvalid = computed(() =>
 );
 
 const existingByDate = computed(() => new Map(entries.value.map((item) => [item.date, item])));
+const cameraLabels = computed(
+  () => new Map((status.value?.cameras ?? []).map((cam) => [cam.id, cam.label])),
+);
 
 async function fetchEntries() {
   if (!isAdmin.value || rangeInvalid.value) return;
@@ -50,21 +61,63 @@ async function fetchEntries() {
     if (fromDate.value) query.from = fromDate.value;
     if (toDate.value) query.to = toDate.value;
 
-    const res = await $fetch<ApiResponse<DailyCustomerEntry[]>>("/api/customer-entries", {
-      query,
-      headers,
-    });
-    if (!isSuccessResponse(res)) {
-      fetchError.value = res.status.message || "Could not load daily entries.";
+    const [entriesRes, windowsRes] = await Promise.all([
+      $fetch<ApiResponse<DailyCustomerEntry[]>>("/api/customer-entries", {
+        query,
+        headers,
+      }),
+      $fetch<ApiResponse<CountingWindowsPage>>("/api/counting-windows", {
+        query: { ...query, limit: "100", offset: "0" },
+        headers,
+      }),
+      ...(status.value ? [] : [fetchStatus()]),
+    ]);
+    if (!isSuccessResponse(entriesRes)) {
+      fetchError.value = entriesRes.status.message || "Could not load daily entries.";
       return;
     }
-    entries.value = res.data;
+    entries.value = entriesRes.data;
+    if (isSuccessResponse(windowsRes)) {
+      windows.value = windowsRes.data.items;
+      windowsTotal.value = windowsRes.data.total;
+      windowsHasMore.value = windowsRes.data.hasMore;
+    }
   } catch (err) {
     const parsed = extractApiError(err, "Could not load daily entries.");
     if (parsed.statusCode === 403) forbidden.value = true;
     fetchError.value = parsed.message;
   } finally {
     loading.value = false;
+  }
+}
+
+async function loadMoreWindows() {
+  if (!isAdmin.value || loadingMoreWindows.value || !windowsHasMore.value) return;
+  loadingMoreWindows.value = true;
+  try {
+    const query: Record<string, string> = {
+      limit: "100",
+      offset: String(windows.value.length),
+    };
+    if (fromDate.value) query.from = fromDate.value;
+    if (toDate.value) query.to = toDate.value;
+
+    const res = await $fetch<ApiResponse<CountingWindowsPage>>("/api/counting-windows", { query });
+    if (isSuccessResponse(res)) {
+      windows.value = [...windows.value, ...res.data.items];
+      windowsTotal.value = res.data.total;
+      windowsHasMore.value = res.data.hasMore;
+    }
+  } catch (err) {
+    const parsed = extractApiError(err, "Could not load more counting windows.");
+    toast.add({
+      title: "Failed to load more windows",
+      description: parsed.message,
+      color: "error",
+      icon: "i-lucide-circle-alert",
+    });
+  } finally {
+    loadingMoreWindows.value = false;
   }
 }
 
@@ -359,6 +412,16 @@ function exportCsv() {
           />
 
           <EntriesTablePanel :entries="entries" :loading="loading" @edit="openEditModal" />
+
+          <EntriesWindowHistoryPanel
+            :windows="windows"
+            :total-windows="windowsTotal"
+            :has-more="windowsHasMore"
+            :camera-labels="cameraLabels"
+            :loading="loading"
+            :loading-more="loadingMoreWindows"
+            @load-more="loadMoreWindows"
+          />
 
           <EntriesFormModal
             v-model:open="modalOpen"

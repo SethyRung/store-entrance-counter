@@ -311,11 +311,30 @@ onBeforeUnmount(() => {
               class="backdrop-blur-xs"
             />
             <UBadge
-              v-if="status?.cameraId === cam.id && status.state !== 'stopped'"
-              :color="status.state === 'running' ? 'primary' : 'warning'"
-              variant="solid"
+              v-if="cam.enabledForCounting"
+              :color="
+                status?.state === 'running'
+                  ? 'primary'
+                  : status?.state === 'paused'
+                    ? 'warning'
+                    : 'neutral'
+              "
+              :variant="status?.state === 'stopped' || !status?.state ? 'subtle' : 'solid'"
               size="xs"
-              :label="status.state === 'running' ? 'Counting' : 'Paused'"
+              :label="
+                status?.state === 'running'
+                  ? 'Counting'
+                  : status?.state === 'paused'
+                    ? 'Paused'
+                    : 'Entrance'
+              "
+            />
+            <UBadge
+              color="neutral"
+              variant="subtle"
+              size="xs"
+              :label="cam.viewSide"
+              class="backdrop-blur-xs"
             />
           </div>
 

@@ -3,6 +3,7 @@ import {
   buildEntriesCsv,
   formatBytes,
   formatCalendarDate,
+  formatClockTime,
   formatCompact,
   formatLocalDate,
   formatPercent,
@@ -90,6 +91,8 @@ describe("format utilities", () => {
     expect(formatBytes(512)).toBe("512 B");
     expect(formatBytes(1536)).toBe("1.50 KiB");
     expect(formatBytes(8 * 1024 * 1024)).toBe("8.00 MiB");
+    expect(formatClockTime("invalid")).toBe("—");
+    expect(formatClockTime("2026-12-21T07:21:28.000Z")).toMatch(/^\d{2}:\d{2}:\d{2}$/);
   });
 
   it("infers supported image MIME types", () => {

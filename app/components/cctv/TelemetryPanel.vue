@@ -1,53 +1,77 @@
 <script setup lang="ts">
 import type { CctvStatus } from "#shared/types/counter";
+import { MAX_ENTRANCE_WINDOW_COUNT } from "#shared/utils/settings";
 
 const props = defineProps<{
   status: CctvStatus | null;
 }>();
 
-const latest = computed(() => props.status?.latest ?? null);
+const latest = computed(() => props.status?.latestWindow ?? null);
 const now = useNow({ scheduler: (cb) => useIntervalFn(cb, 15_000) });
 
 const confidenceBars = computed(() => {
-  if (!latest.value) return [];
+  if (!latest.value || latest.value.status !== "scored") return [];
   return [
-    { label: "Count confidence", value: latest.value.countConfidence },
-    { label: "Range confidence", value: latest.value.rangeConfidence },
-    { label: "Limit confidence", value: latest.value.overLimitConfidence },
+    { label: "Has entry", value: latest.value.hasEntryConfidence },
+    { label: "Walk-in count", value: latest.value.entryCountConfidence },
+    {
+      label: `Over limit (>${MAX_ENTRANCE_WINDOW_COUNT})`,
+      value: latest.value.overLimitConfidence,
+    },
   ];
 });
 
-const activeCameraLabel = computed(() => {
-  const id = props.status?.cameraId;
-  if (!id) return "None";
-  return props.status?.cameras.find((cam) => cam.id === id)?.label ?? id;
+const windowSummary = computed(() => {
+  const win = latest.value;
+  if (!win) return "No window yet";
+  if (win.status === "scored") {
+    return win.overLimit
+      ? `>${MAX_ENTRANCE_WINDOW_COUNT} walk-ins`
+      : `+${win.entryCount ?? 0} walk-ins`;
+  }
+  return win.status;
 });
 
-const rows = computed(() => [
-  {
-    label: "Count mode",
-    value: props.status?.countMode ?? "—",
-  },
-  {
-    label: "Counter status",
-    value: props.status ? (props.status.countConfigured ? "Ready" : "Missing API key") : "—",
-  },
-  {
-    label: "Active camera",
-    value: activeCameraLabel.value,
-  },
-  {
-    label: "Over limit (>100)",
-    value: latest.value ? (latest.value.overLimit ? "Yes" : "No") : "—",
-  },
-  {
-    label: "Last sample",
-    value: latest.value
-      ? formatRelativeTime(latest.value.capturedAt, now.value.getTime())
-      : "No sample yet",
-    title: latest.value ? formatDateTime(latest.value.capturedAt) : undefined,
-  },
-]);
+const rows = computed(() => {
+  const cfg = props.status?.config;
+  const queue = props.status?.queue;
+  return [
+    {
+      label: "Counter status",
+      value: props.status ? (props.status.countConfigured ? "Ready" : "Missing API key") : "—",
+    },
+    {
+      label: "Clip window",
+      value: cfg
+        ? `${cfg.clipDurationSec}s (+${cfg.clipOverlapSec}s @ ${cfg.clipFps}fps · ≥${Math.round(cfg.minEntryConfidence * 100)}%)`
+        : "—",
+    },
+    {
+      label: "Async queue",
+      value: queue ? `${queue.active} scoring · ${queue.pending} queued` : "—",
+    },
+    {
+      label: "Last window",
+      value: latest.value
+        ? `${windowSummary.value} (${formatClockTime(latest.value.windowStart)}–${formatClockTime(latest.value.windowEnd)})`
+        : windowSummary.value,
+      title: latest.value ? formatDateTime(latest.value.windowEnd) : undefined,
+    },
+    {
+      label: "Window cameras",
+      value: latest.value ? `${latest.value.cameraIds.length} angle(s)` : "—",
+    },
+    {
+      label: "Updated",
+      value: latest.value
+        ? formatRelativeTime(
+            latest.value.completedAt ?? latest.value.createdAt,
+            now.value.getTime(),
+          )
+        : "—",
+    },
+  ];
+});
 </script>
 
 <template>
@@ -55,14 +79,14 @@ const rows = computed(() => [
     <template #header>
       <div class="flex items-center justify-between gap-3">
         <div>
-          <h2 class="text-base font-semibold text-highlighted">Frame Telemetry</h2>
-          <p class="text-xs text-muted">Latest sampled frame metrics</p>
+          <h2 class="text-base font-semibold text-highlighted">Window Telemetry</h2>
+          <p class="text-xs text-muted">Latest Gemini Decision clip window</p>
         </div>
         <UBadge
           v-if="status"
-          :color="status.countMode === 'live' ? 'primary' : 'neutral'"
+          :color="status.countConfigured ? 'primary' : 'warning'"
           variant="subtle"
-          :label="status.countMode === 'live' ? 'Live Gemini' : 'Mock Mode'"
+          :label="status.countConfigured ? 'Gemini Decisions' : 'Unconfigured'"
         />
       </div>
     </template>
@@ -81,7 +105,20 @@ const rows = computed(() => [
         </div>
       </dl>
 
-      <div v-if="latest" class="space-y-3 border-t border-default pt-4">
+      <UAlert
+        v-if="latest?.overLimit"
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-triangle-alert"
+        :title="`Over ${MAX_ENTRANCE_WINDOW_COUNT} walk-ins detected`"
+        description="Overflow window was not auto-added; review and update totals in Daily Entries."
+      />
+
+      <p v-if="latest?.errorMessage" class="text-xs text-error">
+        {{ latest.errorMessage }}
+      </p>
+
+      <div v-if="confidenceBars.length > 0" class="space-y-3 border-t border-default pt-4">
         <div v-for="bar in confidenceBars" :key="bar.label" class="space-y-1.5">
           <div class="flex items-center justify-between text-xs">
             <span class="text-muted">{{ bar.label }}</span>

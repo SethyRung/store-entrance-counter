@@ -3,21 +3,18 @@ import type { CctvStatus, CountingAction } from "#shared/types/counter";
 
 const props = defineProps<{
   status: CctvStatus | null;
-  selectedCameraId: string;
   controlling: boolean;
 }>();
 
 const emit = defineEmits<{
-  control: [action: CountingAction, cameraId?: string];
-  "update:selectedCameraId": [value: string];
+  control: [action: CountingAction];
 }>();
 
 const pendingToggle = ref<"session" | "pause" | null>(null);
 
 const cameras = computed(() => props.status?.cameras ?? []);
-const cameraItems = computed(() =>
-  cameras.value.map((cam) => ({ label: cam.label, value: cam.id })),
-);
+const enabledCameras = computed(() => cameras.value.filter((cam) => cam.enabledForCounting));
+const calibratedCount = computed(() => enabledCameras.value.filter((cam) => cam.calibrated).length);
 const sessionState = computed(() => props.status?.state ?? null);
 const isSessionLocked = computed(
   () => sessionState.value === "running" || sessionState.value === "paused",
@@ -27,15 +24,16 @@ const isPaused = computed(() => sessionState.value === "paused");
 const canStart = computed(
   () =>
     sessionState.value === "stopped" &&
-    cameras.value.length > 0 &&
-    Boolean(props.selectedCameraId) &&
+    enabledCameras.value.length > 0 &&
     Boolean(props.status?.countConfigured) &&
     !props.controlling,
 );
 
 const counterMisconfigured = computed(
-  () => props.status?.countMode === "live" && !props.status?.countConfigured,
+  () => Boolean(props.status) && !props.status?.countConfigured,
 );
+
+const noEnabledCameras = computed(() => Boolean(props.status) && enabledCameras.value.length === 0);
 
 watch(
   () => props.controlling,
@@ -44,9 +42,9 @@ watch(
   },
 );
 
-function handleToggle(kind: "session" | "pause", action: CountingAction, cameraId?: string) {
+function handleToggle(kind: "session" | "pause", action: CountingAction) {
   pendingToggle.value = kind;
-  emit("control", action, cameraId);
+  emit("control", action);
 }
 </script>
 
@@ -54,7 +52,7 @@ function handleToggle(kind: "session" | "pause", action: CountingAction, cameraI
   <UCard>
     <template #header>
       <div>
-        <h2 class="text-base font-semibold text-highlighted">Worker Controls</h2>
+        <h2 class="text-base font-semibold text-highlighted">Entrance Group Controls</h2>
       </div>
     </template>
 
@@ -65,7 +63,7 @@ function handleToggle(kind: "session" | "pause", action: CountingAction, cameraI
         variant="subtle"
         icon="i-lucide-key-round"
         title="Gemini API key missing"
-        description="Live mode is configured without a saved Gemini API key. Add one or switch to mock mode in Settings."
+        description="Save a Gemini API key in Settings before starting automated entrance counting."
       >
         <template #actions>
           <UButton
@@ -80,31 +78,50 @@ function handleToggle(kind: "session" | "pause", action: CountingAction, cameraI
       </UAlert>
 
       <UAlert
+        v-else-if="noEnabledCameras"
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-camera-off"
+        title="No entrance cameras enabled"
+        description="Enable at least one camera for entrance counting in Settings."
+      >
+        <template #actions>
+          <UButton
+            icon="i-lucide-settings"
+            label="Configure Cameras"
+            color="neutral"
+            variant="outline"
+            size="xs"
+            to="/settings"
+          />
+        </template>
+      </UAlert>
+
+      <UAlert
         v-if="status?.countError"
         color="error"
         variant="subtle"
         icon="i-lucide-circle-alert"
-        title="Frame analysis failed"
-        description="The worker will retry automatically on the next 5-second sampling window."
+        title="Window scoring failed"
+        description="Check the latest window error below; capture continues automatically."
       />
 
-      <UFormField
-        label="Target camera"
-        :description="
-          isSessionLocked
-            ? 'Stop the active session before switching cameras.'
-            : 'Camera sampled when counting starts.'
-        "
-      >
-        <USelect
-          :model-value="status?.cameraId ?? selectedCameraId"
-          :items="cameraItems"
-          placeholder="No camera configured"
-          :disabled="isSessionLocked || cameras.length <= 1 || controlling"
-          class="w-full"
-          @update:model-value="(val) => val && emit('update:selectedCameraId', String(val))"
-        />
-      </UFormField>
+      <div class="rounded-lg border border-default bg-muted/20 px-3 py-2.5 text-xs">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-muted">Entrance group</span>
+          <span class="font-medium text-highlighted">
+            {{ enabledCameras.length }} / {{ cameras.length }} camera{{
+              cameras.length === 1 ? "" : "s"
+            }}
+          </span>
+        </div>
+        <div class="mt-1 flex items-center justify-between gap-2">
+          <span class="text-muted">Doorway calibrated</span>
+          <span class="font-medium text-highlighted">
+            {{ calibratedCount }} / {{ enabledCameras.length }}
+          </span>
+        </div>
+      </div>
 
       <div class="grid grid-cols-2 gap-2">
         <UToggle
@@ -118,14 +135,7 @@ function handleToggle(kind: "session" | "pause", action: CountingAction, cameraI
           block
           :disabled="controlling || (!isSessionLocked && !canStart)"
           :loading="controlling && pendingToggle === 'session'"
-          @update:model-value="
-            (active) =>
-              handleToggle(
-                'session',
-                active ? 'start' : 'stop',
-                active ? selectedCameraId : undefined,
-              )
-          "
+          @update:model-value="(active) => handleToggle('session', active ? 'start' : 'stop')"
         />
 
         <UToggle

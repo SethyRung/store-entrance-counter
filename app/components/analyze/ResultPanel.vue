@@ -24,12 +24,6 @@ const confidenceBars = computed(() => {
           <h2 class="text-base font-semibold text-highlighted">Estimation Result</h2>
           <p class="text-xs text-muted">Range-first people count via Gemini Decisions</p>
         </div>
-        <UBadge
-          v-if="active?.mode"
-          :color="active.mode === 'live' ? 'primary' : 'neutral'"
-          variant="subtle"
-          :label="`Mode: ${active.mode}`"
-        />
       </div>
     </template>
 

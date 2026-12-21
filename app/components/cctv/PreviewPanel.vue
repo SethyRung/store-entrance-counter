@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { CctvStatus } from "#shared/types/counter";
+import { MAX_ENTRANCE_WINDOW_COUNT } from "#shared/utils/settings";
 
 const props = defineProps<{
   status: CctvStatus | null;
@@ -23,7 +24,7 @@ const cameraItems = computed(() =>
 );
 const activeCamera = computed(() => cameras.value.find((cam) => cam.id === props.selectedCameraId));
 const activeLabel = computed(() => activeCamera.value?.label ?? props.selectedCameraId);
-const latest = computed(() => props.status?.latest ?? null);
+const latestWindow = computed(() => props.status?.latestWindow ?? null);
 
 const previewUrl = computed(() => {
   if (!previewActive.value || !props.selectedCameraId) return "";
@@ -234,13 +235,17 @@ onBeforeUnmount(() => {
       </div>
 
       <div
-        v-if="latest && status?.state !== 'stopped'"
+        v-if="latestWindow?.status === 'scored' && status?.state !== 'stopped'"
         class="pointer-events-none absolute right-3 bottom-3 flex items-center gap-2 rounded-lg border border-default bg-default/90 px-3 py-1.5 text-xs shadow-xs backdrop-blur-xs"
       >
         <UIcon name="i-lucide-users" class="size-3.5 text-primary" />
-        <span class="text-muted">Visible:</span>
+        <span class="text-muted">Last window:</span>
         <span class="font-semibold tabular-nums text-highlighted">
-          {{ latest.overLimit ? ">100" : (latest.count ?? 0) }}
+          {{
+            latestWindow.overLimit
+              ? `>${MAX_ENTRANCE_WINDOW_COUNT}`
+              : `+${latestWindow.entryCount ?? 0}`
+          }}
         </span>
       </div>
     </div>

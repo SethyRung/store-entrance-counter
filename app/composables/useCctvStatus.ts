@@ -47,7 +47,7 @@ export function useCctvStatus() {
     }
   }
 
-  async function sendControl(action: CountingAction, cameraId?: string) {
+  async function sendControl(action: CountingAction) {
     if (!isAdminUser(user.value)) {
       forbidden.value = true;
       return { ok: false as const, error: { message: "Administrator access required." } };
@@ -55,10 +55,9 @@ export function useCctvStatus() {
 
     controlling.value = true;
     try {
-      const body = action === "start" && cameraId ? { action, cameraId } : { action };
       const res = await $fetch<ApiResponse<CctvStatus>>("/api/cctv/control", {
         method: "POST",
-        body,
+        body: { action },
       });
       if (!isSuccessResponse(res)) {
         return {

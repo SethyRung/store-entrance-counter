@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { CountingAction } from "#shared/types/counter";
+import { MAX_ENTRANCE_WINDOW_COUNT } from "#shared/utils/settings";
 
 useHead({ title: "Live Monitor — Entrance Counter" });
 
@@ -27,13 +28,9 @@ watch(
   status,
   (next) => {
     if (!next) return;
-    if (next.cameraId && !selectedCameraId.value) {
-      selectedCameraId.value = next.cameraId;
-      return;
-    }
     const first = next.cameras[0]?.id ?? "";
     if (!selectedCameraId.value || !next.cameras.some((cam) => cam.id === selectedCameraId.value)) {
-      selectedCameraId.value = next.cameraId ?? first;
+      selectedCameraId.value = first;
     }
   },
   { immediate: true },
@@ -49,73 +46,74 @@ onBeforeUnmount(() => {
 
 const metrics = computed(() => {
   const current = status.value;
-  const latest = current?.latest;
-  const visibleValue = latest ? (latest.overLimit ? ">100" : String(latest.count ?? 0)) : "—";
-  const visibleHint = latest
-    ? `${formatRelativeTime(latest.capturedAt, now.value.getTime())} · ${current?.countMode ?? "mock"}`
+  const win = current?.latestWindow;
+  const totalCameras = current?.cameras.length ?? 0;
+  const enabledCameras = current?.cameras.filter((cam) => cam.enabledForCounting).length ?? 0;
+  const liveCount = current?.cameras.filter((cam) => cam.status === "live").length ?? 0;
+  const calibratedCount =
+    current?.cameras.filter((cam) => cam.enabledForCounting && cam.calibrated).length ?? 0;
+
+  const todayValue =
+    current?.todayEntries !== null && current?.todayEntries !== undefined
+      ? formatNumber(current.todayEntries)
+      : "—";
+  const todayHint = current?.config
+    ? `Timezone: ${current.config.storeTimezone}`
+    : "Store-local daily walk-ins";
+
+  const windowValue = win
+    ? win.status === "scored"
+      ? win.overLimit
+        ? `>${MAX_ENTRANCE_WINDOW_COUNT}`
+        : `+${win.entryCount ?? 0}`
+      : win.status
+    : "—";
+  const windowHint = win
+    ? `${formatClockTime(win.windowStart)}–${formatClockTime(win.windowEnd)} · ${win.cameraIds.length} angle(s)`
     : current?.state === "running"
-      ? "Waiting for first sample…"
-      : "Start worker to sample frames";
+      ? "Recording first clip window…"
+      : "Start worker to score windows";
 
   const stateValue = current?.state
     ? `${current.state.slice(0, 1).toUpperCase()}${current.state.slice(1)}`
     : "Idle";
-  const activeCameraLabel = current?.cameraId
-    ? (current.cameras.find((cam) => cam.id === current.cameraId)?.label ?? current.cameraId)
-    : null;
-  const stateHint = activeCameraLabel
-    ? `Camera: ${activeCameraLabel}`
-    : current?.cameras.length
-      ? "Ready to start"
-      : "No camera selected";
-
-  const confValue = latest
-    ? latest.countConfidence !== null
-      ? formatPercent(latest.countConfidence)
-      : formatPercent(latest.overLimitConfidence)
-    : "—";
-  const confHint = latest
-    ? latest.overLimit
-      ? "Over-limit check confidence"
-      : "Gemini Decisions score confidence"
-    : "No sampled frame yet";
-
-  const totalCameras = current?.cameras.length ?? 0;
-  const liveCount = current?.cameras.filter((cam) => cam.status === "live").length ?? 0;
+  const queueHint = current?.queue
+    ? `${current.queue.active} active · ${current.queue.pending} queued`
+    : "Ready to start";
 
   return [
     {
-      label: "Visible Now",
-      value: visibleValue,
-      hint: visibleHint,
+      label: "Today's Walk-Ins",
+      value: todayValue,
+      hint: todayHint,
+      icon: "i-lucide-door-open",
+    },
+    {
+      label: "Last Window",
+      value: windowValue,
+      hint: windowHint,
       icon: "i-lucide-users",
-      warn: Boolean(current?.countError || latest?.overLimit),
+      warn: Boolean(current?.countError || win?.overLimit || win?.status === "error"),
     },
     {
       label: "Worker State",
       value: stateValue,
-      hint: stateHint,
+      hint: queueHint,
       icon: "i-lucide-activity",
       warn: current?.state === "paused",
     },
     {
-      label: "Confidence",
-      value: confValue,
-      hint: confHint,
-      icon: "i-lucide-gauge",
-    },
-    {
-      label: "Cameras",
-      value: String(totalCameras),
-      hint: totalCameras ? `${liveCount} streaming live` : "Check app_settings",
+      label: "Entrance Cameras",
+      value: `${enabledCameras}/${totalCameras}`,
+      hint: totalCameras ? `${liveCount} live · ${calibratedCount} calibrated` : "Check Settings",
       icon: "i-lucide-cctv",
-      warn: totalCameras === 0,
+      warn: enabledCameras === 0,
     },
   ];
 });
 
-async function handleControl(action: CountingAction, cameraId?: string) {
-  const res = await sendControl(action, cameraId);
+async function handleControl(action: CountingAction) {
+  const res = await sendControl(action);
   if (!res.ok) {
     toast.add({
       title: `Could not ${action} counting`,
@@ -125,12 +123,9 @@ async function handleControl(action: CountingAction, cameraId?: string) {
     });
     return;
   }
-  const toastCamera = res.data.cameraId
-    ? (res.data.cameras.find((cam) => cam.id === res.data.cameraId)?.label ?? res.data.cameraId)
-    : null;
   toast.add({
     title: `Worker ${res.data.state ?? action}`,
-    description: toastCamera ? `Camera: ${toastCamera}` : undefined,
+    description: `${res.data.cameras.filter((c) => c.enabledForCounting).length} entrance camera(s) configured.`,
     color: "success",
     icon: "i-lucide-check",
   });
@@ -184,7 +179,6 @@ async function handleControl(action: CountingAction, cameraId?: string) {
 
             <div class="space-y-6 lg:col-span-4">
               <CctvControlsPanel
-                v-model:selected-camera-id="selectedCameraId"
                 :status="status"
                 :controlling="controlling"
                 @control="handleControl"
