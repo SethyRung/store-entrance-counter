@@ -1,113 +1,56 @@
 <script setup lang="ts">
-import type { FormSubmitEvent } from "@nuxt/ui";
-import { z } from "zod";
+import type { TabsItem } from "@nuxt/ui";
 
-definePageMeta({ layout: false });
+definePageMeta({ layout: "empty" });
 
-const signingUp = ref(false);
-const loading = ref(false);
-const error = ref("");
-const notice = ref("");
-const state = reactive({ name: "", email: "", password: "", confirmPassword: "" });
-const signIn = useSignIn("email");
-const signUp = useSignUp("email");
+useHead({ title: "Sign in — Entrance Counter" });
 
-const schema = computed(() => {
-  const credentials = z.object({
-    email: z.email("Enter a valid email address."),
-    password: z.string().min(1, "Enter your password.").max(128),
-  });
-  return signingUp.value
-    ? credentials
-        .extend({
-          name: z.string().trim().min(1, "Enter your name.").max(100),
-          password: z.string().min(8, "Use at least eight characters.").max(128),
-          confirmPassword: z.string(),
-        })
-        .refine(({ password, confirmPassword }) => password === confirmPassword, {
-          path: ["confirmPassword"],
-          message: "Passwords must match.",
-        })
-    : credentials;
-});
+const activeTab = ref("sign_in");
 
-function changeMode() {
-  signingUp.value = !signingUp.value;
-  error.value = "";
-  notice.value = "";
-  state.password = "";
-  state.confirmPassword = "";
-}
-
-async function submit({
-  data,
-}: FormSubmitEvent<{ email: string; password: string; name?: string }>) {
-  error.value = "";
-  notice.value = "";
-  loading.value = true;
-  try {
-    const { email, password, name } = data;
-    if (signingUp.value) {
-      await signUp.execute({ name: name ?? state.name, email, password });
-      if (signUp.error.value) {
-        error.value = signUp.error.value.message ?? "Could not create your account.";
-        return;
-      }
-      changeMode();
-      notice.value = "You can now sign in.";
-    } else {
-      await signIn.execute({ email, password });
-      if (signIn.error.value) error.value = signIn.error.value.message ?? "Could not sign in.";
-    }
-  } catch {
-    error.value = "Could not complete your request. Try again.";
-  } finally {
-    loading.value = false;
-  }
-}
+const items: TabsItem[] = [
+  { label: "Sign in", value: "sign_in", slot: "sign_in" as const },
+  { label: "Create account", value: "sign_up", slot: "sign_up" as const },
+];
 </script>
 
 <template>
-  <main class="grid min-h-dvh place-items-center bg-elevated px-4 py-10">
-    <UCard class="w-full max-w-md">
-      <template #header>
-        <p class="text-sm font-medium text-muted">Entrance Counter</p>
-        <h1 class="mt-1 text-2xl font-semibold">{{ signingUp ? "Create account" : "Sign in" }}</h1>
-      </template>
-      <UForm :schema="schema" :state="state" class="space-y-4" @submit="submit">
-        <UFormField v-if="signingUp" label="Name" name="name">
-          <UInput v-model="state.name" autocomplete="name" class="w-full" />
-        </UFormField>
-        <UFormField label="Email" name="email">
-          <UInput v-model="state.email" type="email" autocomplete="email" class="w-full" />
-        </UFormField>
-        <UFormField label="Password" name="password">
-          <UInput
-            v-model="state.password"
-            type="password"
-            :autocomplete="signingUp ? 'new-password' : 'current-password'"
-            class="w-full"
-          />
-        </UFormField>
-        <UFormField v-if="signingUp" label="Confirm password" name="confirmPassword">
-          <UInput
-            v-model="state.confirmPassword"
-            type="password"
-            autocomplete="new-password"
-            class="w-full"
-          />
-        </UFormField>
-        <p v-if="error" role="alert" class="text-sm text-error">{{ error }}</p>
-        <p v-if="notice" role="status" class="text-sm text-success">{{ notice }}</p>
-        <UButton type="submit" :loading="loading" block>
-          {{ signingUp ? "Create account" : "Sign in" }}
-        </UButton>
-      </UForm>
-      <template #footer>
-        <UButton type="button" variant="link" :disabled="loading" @click="changeMode">
-          {{ signingUp ? "Back to sign in" : "Create an account" }}
-        </UButton>
-      </template>
-    </UCard>
+  <main class="relative flex min-h-dvh items-center justify-center bg-muted/30 px-4 py-12">
+    <div class="fixed top-4 right-4">
+      <UColorModeButton />
+    </div>
+
+    <div class="w-full max-w-md space-y-6">
+      <div class="flex items-center gap-3">
+        <div
+          class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary"
+        >
+          <UIcon name="i-lucide-scan-eye" class="size-5.5" />
+        </div>
+        <div>
+          <h1 class="text-lg font-semibold text-highlighted">Entrance Counter</h1>
+          <p class="text-xs text-muted">CCTV Traffic &amp; Daily Entry Operations</p>
+        </div>
+      </div>
+
+      <UTabs
+        v-model="activeTab"
+        :items="items"
+        :unmount-on-hide="false"
+        color="primary"
+        class="w-full"
+      >
+        <template #sign_in>
+          <div class="pt-3">
+            <AuthLoginForm />
+          </div>
+        </template>
+
+        <template #sign_up>
+          <div class="pt-3">
+            <AuthSignupForm @success="activeTab = 'sign_in'" />
+          </div>
+        </template>
+      </UTabs>
+    </div>
   </main>
 </template>

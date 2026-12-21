@@ -6,7 +6,7 @@ const props = defineProps<{
 }>();
 
 useHead({
-  title: `${props.error.status} — ${props.error.message ?? "Error"}`,
+  title: `${props.error.status ?? 500} — ${props.error.message ?? "Error"}`,
 });
 </script>
 
@@ -20,7 +20,7 @@ useHead({
         variant: 'solid',
         size: 'xl',
         icon: 'i-lucide-arrow-left',
-        label: 'Back to home',
+        label: 'Back to Live Monitor',
       }"
     />
   </UApp>
