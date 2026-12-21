@@ -24,7 +24,6 @@ export default defineNuxtConfig({
   ],
 
   hub: {
-    blob: true,
     db: {
       dialect: "postgresql",
       driver: (["postgres-js", "node-postgres", "pglite", "neon-http"] as const).find(
