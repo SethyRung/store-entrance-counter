@@ -60,6 +60,7 @@ Use a Better Auth administrator session for all routes below. JSON responses con
 | `POST /api/decisions/count`                | Count people in one uploaded image                                                        |
 | `GET /api/cctv/status`                     | Read camera availability, counting mode, selected camera, session state, and latest count |
 | `GET /api/cctv/preview?cameraId=entrance`  | Stream the selected camera as MJPEG                                                       |
+| `GET /api/cctv/previews`                   | Stream camera status and JPEG frame updates for all configured cameras via SSE            |
 | `GET /api/cctv/snapshot?cameraId=entrance` | Fetch a single JPEG frame from a configured camera for preview grids                      |
 | `POST /api/cctv/control`                   | Start, pause, resume, or stop counting                                                    |
 | `PUT /api/customer-entries/:date`          | Save the total customer entries for a store-local day                                     |

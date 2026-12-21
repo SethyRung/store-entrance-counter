@@ -1,8 +1,16 @@
 <script setup lang="ts">
-import type { CctvStatus } from "#shared/types/counter";
+import type { ComponentPublicInstance } from "vue";
+import type {
+  CctvCameraStatus,
+  CctvCameraSummary,
+  CctvPreviewFrameEvent,
+  CctvPreviewStatusEvent,
+  CctvStatus,
+} from "#shared/types/counter";
 
-interface TileSnapshotState {
-  blobUrl: string | null;
+interface TilePreviewState {
+  hasFrame: boolean;
+  status?: CctvCameraStatus;
   loading: boolean;
   noVideo: boolean;
 }
@@ -16,19 +24,22 @@ const emit = defineEmits<{
   select: [cameraId: string];
 }>();
 
-const MAX_CONCURRENT = 3;
-const CYCLE_INTERVAL_MS = 1500;
+const RECONNECT_DELAY_MS = 3000;
 
 const gridLive = ref(true);
 const mounted = ref(false);
-const tiles = reactive<Record<string, TileSnapshotState>>({});
-const inFlightControllers = new Map<string, AbortController>();
-let loopToken = 0;
+const tiles = reactive<Record<string, TilePreviewState>>({});
+const tileImages = new Map<string, HTMLImageElement>();
+const latestFrameUrls = new Map<string, string>();
+const pendingFrameIds = new Set<string>();
+let eventSource: EventSource | null = null;
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let rafId: number | null = null;
 
 const visibility = useDocumentVisibility();
 const cameras = computed(() => props.status?.cameras ?? []);
 const cameraSignature = computed(() => cameras.value.map((cam) => cam.id).join("\0"));
-const shouldPoll = computed(
+const shouldStream = computed(
   () =>
     import.meta.client &&
     mounted.value &&
@@ -43,138 +54,158 @@ function badgeColor(cameraStatus: string) {
   return "neutral" as const;
 }
 
-function revokeTile(id: string) {
-  inFlightControllers.get(id)?.abort();
-  inFlightControllers.delete(id);
-  const url = tiles[id]?.blobUrl;
-  if (url) URL.revokeObjectURL(url);
-  delete tiles[id];
+function tileStatus(cam: CctvCameraSummary) {
+  return shouldStream.value ? (tiles[cam.id]?.status ?? cam.status) : cam.status;
 }
 
-function abortAllInFlight() {
-  for (const controller of inFlightControllers.values()) {
-    controller.abort();
+function ensureTile(id: string) {
+  return (tiles[id] ??= { hasFrame: false, loading: true, noVideo: false });
+}
+
+function setTileImageRef(id: string, el: Element | ComponentPublicInstance | null) {
+  if (el instanceof HTMLImageElement) {
+    tileImages.set(id, el);
+    const src = latestFrameUrls.get(id);
+    if (src && el.src !== src) {
+      el.src = src;
+    }
+  } else {
+    tileImages.delete(id);
   }
-  inFlightControllers.clear();
+}
+
+function cancelScheduledRender() {
+  if (rafId !== null) {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+  pendingFrameIds.clear();
+}
+
+function flushFrames() {
+  rafId = null;
+  for (const id of pendingFrameIds) {
+    const img = tileImages.get(id);
+    const src = latestFrameUrls.get(id);
+    if (img && src) {
+      img.src = src;
+    }
+  }
+  pendingFrameIds.clear();
+}
+
+function scheduleFrameRender(id: string) {
+  pendingFrameIds.add(id);
+  if (rafId === null) {
+    rafId = requestAnimationFrame(flushFrames);
+  }
 }
 
 function syncTileMap() {
   const activeIds = new Set(cameras.value.map((cam) => cam.id));
   for (const id of Object.keys(tiles)) {
     if (!activeIds.has(id)) {
-      revokeTile(id);
+      delete tiles[id];
+      latestFrameUrls.delete(id);
+      pendingFrameIds.delete(id);
+      tileImages.delete(id);
     }
   }
   for (const cam of cameras.value) {
-    if (!tiles[cam.id]) {
-      tiles[cam.id] = { blobUrl: null, loading: true, noVideo: false };
-    }
+    ensureTile(cam.id);
   }
 }
 
-async function fetchTileSnapshot(id: string, token: number) {
-  const tile = tiles[id];
-  if (!tile) return;
-
-  inFlightControllers.get(id)?.abort();
-  const controller = new AbortController();
-  inFlightControllers.set(id, controller);
-
-  if (!tile.blobUrl && !tile.noVideo) {
-    tile.loading = true;
+function closeStream() {
+  cancelScheduledRender();
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
   }
+  if (eventSource) {
+    eventSource.close();
+    eventSource = null;
+  }
+}
 
-  try {
-    const res = await fetch(`/api/cctv/snapshot?cameraId=${encodeURIComponent(id)}`, {
-      signal: controller.signal,
-      cache: "no-store",
-    });
-    if (token !== loopToken || !mounted.value || !tiles[id]) return;
+function openStream() {
+  if (!shouldStream.value) return;
+  closeStream();
 
-    if (!res.ok) {
-      if (tiles[id].blobUrl) {
-        URL.revokeObjectURL(tiles[id].blobUrl);
-        tiles[id].blobUrl = null;
+  const source = new EventSource("/api/cctv/previews");
+  eventSource = source;
+
+  source.addEventListener("frame", (event) => {
+    if (eventSource !== source || !mounted.value) return;
+    try {
+      const payload = JSON.parse((event as MessageEvent<string>).data) as CctvPreviewFrameEvent;
+      latestFrameUrls.set(payload.cameraId, `data:${payload.mimeType};base64,${payload.data}`);
+      const tile = ensureTile(payload.cameraId);
+      if (!tile.hasFrame) tile.hasFrame = true;
+      if (tile.status !== "live") tile.status = "live";
+      if (tile.loading) tile.loading = false;
+      if (tile.noVideo) tile.noVideo = false;
+      scheduleFrameRender(payload.cameraId);
+    } catch {
+      // Ignore malformed frames.
+    }
+  });
+
+  source.addEventListener("status", (event) => {
+    if (eventSource !== source || !mounted.value) return;
+    try {
+      const payload = JSON.parse((event as MessageEvent<string>).data) as CctvPreviewStatusEvent;
+      const tile = ensureTile(payload.cameraId);
+      if (tile.status !== payload.status) tile.status = payload.status;
+      if (payload.status === "retrying") {
+        latestFrameUrls.delete(payload.cameraId);
+        pendingFrameIds.delete(payload.cameraId);
+        tile.hasFrame = false;
+        tile.loading = false;
+        tile.noVideo = true;
+      } else if (payload.status === "connecting" && !tile.hasFrame && !tile.noVideo) {
+        tile.loading = true;
       }
-      tiles[id].loading = false;
-      tiles[id].noVideo = true;
-      return;
+    } catch {
+      // Ignore malformed status events.
     }
+  });
 
-    const blob = await res.blob();
-    if (token !== loopToken || !mounted.value || !tiles[id]) return;
-
-    const nextUrl = URL.createObjectURL(blob);
-    const prevUrl = tiles[id].blobUrl;
-    tiles[id].blobUrl = nextUrl;
-    tiles[id].loading = false;
-    tiles[id].noVideo = false;
-    if (prevUrl) URL.revokeObjectURL(prevUrl);
-  } catch {
-    if (controller.signal.aborted || token !== loopToken || !mounted.value || !tiles[id]) return;
-    if (tiles[id].blobUrl) {
-      URL.revokeObjectURL(tiles[id].blobUrl);
-      tiles[id].blobUrl = null;
+  source.addEventListener("error", () => {
+    if (eventSource !== source || source.readyState !== EventSource.CLOSED) return;
+    closeStream();
+    if (shouldStream.value) {
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        openStream();
+      }, RECONNECT_DELAY_MS);
     }
-    tiles[id].loading = false;
-    tiles[id].noVideo = true;
-  } finally {
-    if (inFlightControllers.get(id) === controller) {
-      inFlightControllers.delete(id);
-    }
-  }
+  });
 }
 
-async function runSnapshotLoop(token: number) {
-  while (token === loopToken && shouldPoll.value) {
-    const cycleStart = Date.now();
-    const ids = cameras.value.map((cam) => cam.id);
-    let cursor = 0;
+watch(cameraSignature, () => {
+  if (mounted.value) syncTileMap();
+});
 
-    const worker = async () => {
-      while (token === loopToken && shouldPoll.value) {
-        const idx = cursor++;
-        if (idx >= ids.length) return;
-        await fetchTileSnapshot(ids[idx]!, token);
-      }
-    };
-
-    await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENT, ids.length) }, () => worker()));
-
-    if (token !== loopToken || !shouldPoll.value) return;
-    const waitMs = CYCLE_INTERVAL_MS - (Date.now() - cycleStart);
-    if (waitMs > 0) {
-      await new Promise((resolve) => setTimeout(resolve, waitMs));
-    }
-  }
-}
-
-watch([shouldPoll, cameraSignature], ([polling]) => {
-  loopToken++;
+watch(shouldStream, (streaming) => {
   if (!mounted.value) return;
   syncTileMap();
-  if (!polling) {
-    abortAllInFlight();
-    return;
-  }
-  void runSnapshotLoop(loopToken);
+  if (streaming) openStream();
+  else closeStream();
 });
 
 onMounted(() => {
-  mounted.value = true;
   syncTileMap();
-  if (shouldPoll.value) {
-    loopToken++;
-    void runSnapshotLoop(loopToken);
-  }
+  mounted.value = true;
 });
 
 onBeforeUnmount(() => {
   mounted.value = false;
-  loopToken++;
-  abortAllInFlight();
+  closeStream();
+  latestFrameUrls.clear();
+  tileImages.clear();
   for (const id of Object.keys(tiles)) {
-    revokeTile(id);
+    delete tiles[id];
   }
 });
 </script>
@@ -233,9 +264,10 @@ onBeforeUnmount(() => {
         @click="emit('select', cam.id)"
       >
         <img
-          v-if="tiles[cam.id]?.blobUrl"
-          :src="tiles[cam.id]!.blobUrl!"
-          :alt="`Snapshot preview for ${cam.label}`"
+          v-if="tiles[cam.id]?.hasFrame"
+          :ref="(el) => setTileImageRef(cam.id, el)"
+          :alt="`Live preview for ${cam.label}`"
+          decoding="async"
           class="h-full w-full object-cover"
         />
 
@@ -272,10 +304,10 @@ onBeforeUnmount(() => {
         >
           <div class="flex flex-wrap items-center gap-1.5">
             <UBadge
-              :color="badgeColor(cam.status)"
+              :color="badgeColor(tileStatus(cam))"
               variant="subtle"
               size="xs"
-              :label="cam.status"
+              :label="tileStatus(cam)"
               class="backdrop-blur-xs"
             />
             <UBadge

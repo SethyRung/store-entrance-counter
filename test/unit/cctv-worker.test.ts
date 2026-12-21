@@ -195,6 +195,311 @@ it("wakes an idle camera for snapshots, keeps it warm briefly, and times out cle
   }
 });
 
+function parseSseChunk(chunk: string) {
+  const lines = chunk.trimEnd().split("\n");
+  let event = "";
+  let data = "";
+  for (const line of lines) {
+    if (line.startsWith("event: ")) event = line.slice(7);
+    if (line.startsWith("data: ")) data = line.slice(6);
+  }
+  return { event, data: data ? JSON.parse(data) : null, raw: chunk };
+}
+
+function collectSse(stream: AsyncGenerator<string>) {
+  const events: ReturnType<typeof parseSseChunk>[] = [];
+  const done = (async () => {
+    for await (const chunk of stream) {
+      events.push(parseSseChunk(chunk));
+    }
+  })();
+  return {
+    events,
+    done,
+    drain() {
+      return events.splice(0, events.length);
+    },
+  };
+}
+
+it("multiplexes preview SSE status and frames for idle cameras and releases leases on abort", async () => {
+  vi.useFakeTimers();
+  const entrance = new CctvCamera(async function* (signal) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    if (signal.aborted) return;
+    yield Buffer.from("entrance-1");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    if (signal.aborted) return;
+    yield Buffer.from("entrance-2");
+    await once(signal, "abort");
+  });
+  const checkout = new CctvCamera(async function* (signal) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    if (signal.aborted) return;
+    yield Buffer.from("checkout-1");
+    await once(signal, "abort");
+  });
+
+  worker = new CctvWorker({
+    cameras: new Map([
+      ["entrance", entrance],
+      ["checkout", checkout],
+    ]),
+    counter: { mode: "mock", count: async () => result },
+    load: async () => ({ state: "stopped", cameraId: null }),
+    save: async () => {},
+  });
+
+  await vi.advanceTimersByTimeAsync(0);
+  expect(entrance.status()).toBe("idle");
+  expect(checkout.status()).toBe("idle");
+
+  const viewing = new AbortController();
+  const sse = collectSse(
+    worker.previewEvents(viewing.signal, { intervalMs: 200, keepAliveMs: 5000 }),
+  );
+
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sse.drain().map((e) => (e.event ? { event: e.event, data: e.data } : e.raw))).toEqual([
+    "retry: 2000\n\n",
+    { event: "status", data: { cameraId: "entrance", status: "connecting" } },
+    { event: "status", data: { cameraId: "checkout", status: "connecting" } },
+  ]);
+
+  await vi.advanceTimersByTimeAsync(200);
+  expect(sse.drain().map((e) => ({ event: e.event, data: e.data }))).toEqual([
+    { event: "status", data: { cameraId: "entrance", status: "live" } },
+    {
+      event: "frame",
+      data: {
+        cameraId: "entrance",
+        capturedAt: expect.any(Number),
+        mimeType: "image/jpeg",
+        data: Buffer.from("entrance-1").toString("base64"),
+      },
+    },
+    { event: "status", data: { cameraId: "checkout", status: "live" } },
+    {
+      event: "frame",
+      data: {
+        cameraId: "checkout",
+        capturedAt: expect.any(Number),
+        mimeType: "image/jpeg",
+        data: Buffer.from("checkout-1").toString("base64"),
+      },
+    },
+  ]);
+
+  // At t=400ms only entrance delivered entrance-2 (at t=350ms); at t=600ms nothing new is emitted.
+  await vi.advanceTimersByTimeAsync(400);
+  expect(sse.drain().map((e) => ({ event: e.event, data: e.data }))).toEqual([
+    {
+      event: "frame",
+      data: {
+        cameraId: "entrance",
+        capturedAt: expect.any(Number),
+        mimeType: "image/jpeg",
+        data: Buffer.from("entrance-2").toString("base64"),
+      },
+    },
+  ]);
+
+  viewing.abort();
+  await sse.done;
+  entrance.tick(false, Date.now());
+  checkout.tick(false, Date.now());
+  await vi.advanceTimersByTimeAsync(0);
+  expect(entrance.status()).toBe("idle");
+  expect(checkout.status()).toBe("idle");
+});
+
+it("emits retrying status when a camera drops and re-emits frame on recovery", async () => {
+  vi.useFakeTimers();
+  let attempt = 0;
+  const entrance = new CctvCamera(async function* (signal) {
+    attempt++;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    if (signal.aborted) return;
+    yield Buffer.from("frame-1");
+    if (attempt === 1) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return;
+    }
+    await once(signal, "abort");
+  });
+
+  worker = new CctvWorker({
+    cameras: new Map([["entrance", entrance]]),
+    counter: { mode: "mock", count: async () => result },
+    load: async () => ({ state: "stopped", cameraId: null }),
+    save: async () => {},
+  });
+  await vi.advanceTimersByTimeAsync(0);
+
+  const viewing = new AbortController();
+  const sse = collectSse(
+    worker.previewEvents(viewing.signal, { intervalMs: 100, keepAliveMs: 10_000 }),
+  );
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sse.drain().map((e) => (e.event ? e.data : e.raw))).toEqual([
+      "retry: 2000\n\n",
+      { cameraId: "entrance", status: "connecting" },
+    ]);
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(sse.drain().map((e) => ({ event: e.event, data: e.data }))).toEqual([
+      { event: "status", data: { cameraId: "entrance", status: "live" } },
+      {
+        event: "frame",
+        data: {
+          cameraId: "entrance",
+          capturedAt: expect.any(Number),
+          mimeType: "image/jpeg",
+          data: Buffer.from("frame-1").toString("base64"),
+        },
+      },
+    ]);
+
+    // Attempt 1 ends at t=120ms, so at t=200ms status transitions to retrying.
+    await vi.advanceTimersByTimeAsync(100);
+    expect(sse.drain().map((e) => ({ event: e.event, data: e.data }))).toEqual([
+      { event: "status", data: { cameraId: "entrance", status: "retrying" } },
+    ]);
+
+    // Reconnect starts after 2000ms backoff on worker tick (t=2250ms), delivering frame-1 at t=2270ms.
+    await vi.advanceTimersByTimeAsync(2200);
+    const recovered = sse.drain().map((e) => ({ event: e.event, data: e.data }));
+    expect(recovered.at(-2)).toEqual({
+      event: "status",
+      data: { cameraId: "entrance", status: "live" },
+    });
+    expect(recovered.at(-1)).toEqual({
+      event: "frame",
+      data: {
+        cameraId: "entrance",
+        capturedAt: expect.any(Number),
+        mimeType: "image/jpeg",
+        data: Buffer.from("frame-1").toString("base64"),
+      },
+    });
+  } finally {
+    viewing.abort();
+    await sse.done;
+  }
+});
+
+it("reconciles SSE viewer leases across worker reloads", async () => {
+  vi.useFakeTimers();
+  const makeCam = (payload: string) =>
+    new CctvCamera(async function* (signal) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      if (signal.aborted) return;
+      yield Buffer.from(payload);
+      await once(signal, "abort");
+    });
+
+  const camA = makeCam("cam-a");
+  const camB = makeCam("cam-b-1");
+  const camB2 = makeCam("cam-b-2");
+  const camC = makeCam("cam-c");
+  const cameras = new Map([
+    ["a", camA],
+    ["b", camB],
+  ]);
+
+  worker = new CctvWorker({
+    cameras,
+    counter: { mode: "mock", count: async () => result },
+    load: async () => ({ state: "stopped", cameraId: null }),
+    save: async () => {},
+  });
+  await vi.advanceTimersByTimeAsync(0);
+
+  const viewing = new AbortController();
+  const sse = collectSse(
+    worker.previewEvents(viewing.signal, { intervalMs: 100, keepAliveMs: 10_000 }),
+  );
+  try {
+    await vi.advanceTimersByTimeAsync(100);
+    sse.drain();
+
+    await worker.reload(() => {
+      cameras.delete("a");
+      cameras.set("b", camB2);
+      cameras.set("c", camC);
+    });
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(sse.drain().map((e) => ({ event: e.event, data: e.data }))).toEqual([
+      { event: "status", data: { cameraId: "b", status: "connecting" } },
+      { event: "status", data: { cameraId: "c", status: "connecting" } },
+    ]);
+
+    camA.tick(false, Date.now());
+    camB.tick(false, Date.now());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(camA.status()).toBe("idle");
+    expect(camB.status()).toBe("idle");
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(sse.drain().map((e) => ({ event: e.event, data: e.data }))).toEqual([
+      { event: "status", data: { cameraId: "b", status: "live" } },
+      {
+        event: "frame",
+        data: {
+          cameraId: "b",
+          capturedAt: expect.any(Number),
+          mimeType: "image/jpeg",
+          data: Buffer.from("cam-b-2").toString("base64"),
+        },
+      },
+      { event: "status", data: { cameraId: "c", status: "live" } },
+      {
+        event: "frame",
+        data: {
+          cameraId: "c",
+          capturedAt: expect.any(Number),
+          mimeType: "image/jpeg",
+          data: Buffer.from("cam-c").toString("base64"),
+        },
+      },
+    ]);
+  } finally {
+    viewing.abort();
+    await sse.done;
+    camA.close();
+    camB.close();
+    camB2.close();
+    camC.close();
+  }
+});
+
+it("emits keepalive comments when preview SSE stream is idle", async () => {
+  vi.useFakeTimers();
+  worker = new CctvWorker({
+    cameras: new Map(),
+    counter: { mode: "mock", count: async () => result },
+    load: async () => ({ state: "stopped", cameraId: null }),
+    save: async () => {},
+  });
+  await vi.advanceTimersByTimeAsync(0);
+
+  const viewing = new AbortController();
+  const sse = collectSse(
+    worker.previewEvents(viewing.signal, { intervalMs: 100, keepAliveMs: 250 }),
+  );
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sse.drain().map((e) => e.raw)).toEqual(["retry: 2000\n\n"]);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(sse.drain().map((e) => e.raw)).toEqual([": keepalive\n\n"]);
+  } finally {
+    viewing.abort();
+    await sse.done;
+  }
+});
+
 it("pushes consecutive MJPEG preview frames immediately without polling delay", async () => {
   vi.useFakeTimers();
   const camera = new CctvCamera(async function* (signal) {
@@ -233,5 +538,84 @@ it("pushes consecutive MJPEG preview frames immediately without polling delay", 
     viewing.abort();
     await stream.return(undefined);
     camera.close();
+  }
+});
+
+it("streams grid packets via SSE at high default FPS while preview and counting use main", async () => {
+  vi.useFakeTimers();
+  const entrance = new CctvCamera(async function* (signal) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    if (signal.aborted) return;
+    yield { kind: "main", data: Buffer.from("main-1") };
+    yield { kind: "grid", data: Buffer.from("grid-1") };
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    if (signal.aborted) return;
+    yield { kind: "main", data: Buffer.from("main-2") };
+    yield { kind: "grid", data: Buffer.from("grid-2") };
+    await once(signal, "abort");
+  });
+
+  const count = vi.fn(async (_image: ImageInput) => result);
+  worker = new CctvWorker({
+    cameras: new Map([["entrance", entrance]]),
+    counter: { mode: "mock", count },
+    load: async () => ({ state: "stopped", cameraId: null }),
+    save: async () => {},
+  });
+  await vi.advanceTimersByTimeAsync(0);
+
+  const viewing = new AbortController();
+  const sse = collectSse(worker.previewEvents(viewing.signal));
+  const mjpeg = entrance.preview(viewing.signal);
+  try {
+    await worker.control("start", "entrance");
+    await vi.advanceTimersByTimeAsync(0);
+    sse.drain();
+
+    const firstMjpegPromise = mjpeg.next();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(
+      String((await firstMjpegPromise).value)
+        .split("\r\n")
+        .at(-2),
+    ).toBe("main-1");
+    expect(sse.drain().map((e) => ({ event: e.event, data: e.data }))).toEqual([
+      { event: "status", data: { cameraId: "entrance", status: "live" } },
+      {
+        event: "frame",
+        data: {
+          cameraId: "entrance",
+          capturedAt: expect.any(Number),
+          mimeType: "image/jpeg",
+          data: Buffer.from("grid-1").toString("base64"),
+        },
+      },
+    ]);
+
+    const secondMjpegPromise = mjpeg.next();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(
+      String((await secondMjpegPromise).value)
+        .split("\r\n")
+        .at(-2),
+    ).toBe("main-2");
+    expect(sse.drain().map((e) => ({ event: e.event, data: e.data }))).toEqual([
+      {
+        event: "frame",
+        data: {
+          cameraId: "entrance",
+          capturedAt: expect.any(Number),
+          mimeType: "image/jpeg",
+          data: Buffer.from("grid-2").toString("base64"),
+        },
+      },
+    ]);
+
+    await vi.advanceTimersByTimeAsync(200);
+    expect(count).toHaveBeenCalledTimes(1);
+    expect(count.mock.calls[0]?.[0].data.toString()).toBe("main-2");
+  } finally {
+    viewing.abort();
+    await Promise.all([sse.done, mjpeg.return(undefined)]);
   }
 });

@@ -1,8 +1,34 @@
 import { createError } from "h3";
-import type { CountingAction } from "../../shared/types/counter";
+import type {
+  CctvCameraStatus,
+  CctvPreviewFrameEvent,
+  CctvPreviewStatusEvent,
+  CountingAction,
+} from "../../shared/types/counter";
 import type { cctvSession } from "../db/schema";
-import type { CctvCamera } from "./cctv-camera";
+import type { CctvCamera, CctvFrame } from "./cctv-camera";
 import type { PeopleCounter } from "./count-people";
+
+function defaultGridIntervalMs(cameraCount: number) {
+  if (cameraCount <= 4) return 50;
+  if (cameraCount <= 8) return 80;
+  return 125;
+}
+
+function waitForInterval(ms: number, signal: AbortSignal) {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
 
 export type CountingSession = Pick<typeof cctvSession.$inferSelect, "state" | "cameraId">;
 
@@ -19,6 +45,7 @@ export class CctvWorker {
   #session: CountingSession | null = null;
   #restoreAt = 0;
   #closed = false;
+  #closeController = new AbortController();
   #analysis?: AbortController;
   #sampleAt = 0;
   #latest: (Count & { capturedAt: string }) | null = null;
@@ -120,9 +147,95 @@ export class CctvWorker {
 
   close() {
     this.#closed = true;
+    this.#closeController.abort();
     clearInterval(this.#timer);
     for (const camera of this.options.cameras.values()) camera.close();
     this.#analysis?.abort();
+  }
+
+  async *previewEvents(
+    signal: AbortSignal,
+    options: { intervalMs?: number; keepAliveMs?: number } = {},
+  ): AsyncGenerator<string> {
+    const keepAliveMs = options.keepAliveMs ?? 15_000;
+    const stop = AbortSignal.any([signal, this.#closeController.signal]);
+    if (stop.aborted || this.#closed) return;
+
+    const leases = new Map<string, { camera: CctvCamera; release: () => void }>();
+    const lastFrames = new Map<string, CctvFrame>();
+    const lastStatuses = new Map<string, CctvCameraStatus>();
+    let lastSentAt = Date.now();
+
+    const syncLeases = () => {
+      for (const [id, lease] of leases) {
+        if (this.options.cameras.get(id) !== lease.camera) {
+          lease.release();
+          leases.delete(id);
+          lastFrames.delete(id);
+          lastStatuses.delete(id);
+        }
+      }
+      for (const [id, camera] of this.options.cameras) {
+        if (!leases.has(id)) {
+          leases.set(id, { camera, release: camera.acquireViewer() });
+        }
+      }
+    };
+
+    try {
+      yield "retry: 2000\n\n";
+
+      while (!stop.aborted && !this.#closed) {
+        syncLeases();
+        let emitted = false;
+
+        for (const [id, { camera }] of leases) {
+          if (stop.aborted || this.#closed) return;
+          const status = camera.status();
+          const frame = camera.gridFrame ?? camera.frame;
+
+          if (status !== lastStatuses.get(id)) {
+            lastStatuses.set(id, status);
+            if (!frame) lastFrames.delete(id);
+            const payload: CctvPreviewStatusEvent = { cameraId: id, status };
+            yield `event: status\ndata: ${JSON.stringify(payload)}\n\n`;
+            emitted = true;
+          }
+
+          if (frame && frame !== lastFrames.get(id)) {
+            lastFrames.set(id, frame);
+            frame.base64 ??= frame.data.toString("base64");
+            const payload: CctvPreviewFrameEvent = {
+              cameraId: id,
+              capturedAt: frame.capturedAt,
+              mimeType: "image/jpeg",
+              data: frame.base64,
+            };
+            yield `event: frame\ndata: ${JSON.stringify(payload)}\n\n`;
+            emitted = true;
+          }
+        }
+
+        if (emitted) {
+          lastSentAt = Date.now();
+        } else if (Date.now() - lastSentAt >= keepAliveMs) {
+          yield ": keepalive\n\n";
+          lastSentAt = Date.now();
+        }
+
+        const waitMs = options.intervalMs ?? defaultGridIntervalMs(leases.size);
+        try {
+          await waitForInterval(waitMs, stop);
+        } catch {
+          return;
+        }
+      }
+    } finally {
+      for (const lease of leases.values()) lease.release();
+      leases.clear();
+      lastFrames.clear();
+      lastStatuses.clear();
+    }
   }
 
   reload(apply: () => void) {

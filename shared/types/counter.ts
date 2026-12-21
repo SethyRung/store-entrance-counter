@@ -22,6 +22,18 @@ export interface CctvCameraSummary {
   status: CctvCameraStatus;
 }
 
+export interface CctvPreviewFrameEvent {
+  cameraId: string;
+  capturedAt: number;
+  mimeType: "image/jpeg";
+  data: string;
+}
+
+export interface CctvPreviewStatusEvent {
+  cameraId: string;
+  status: CctvCameraStatus;
+}
+
 export interface CctvStatus {
   state: CctvSessionState | null;
   camera: CctvOverallCameraStatus;
