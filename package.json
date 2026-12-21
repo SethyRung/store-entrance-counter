@@ -27,6 +27,7 @@
     "@nuxthub/core": "^0.10.14",
     "@nuxtjs/better-auth": "0.3.14",
     "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/charts": "^1.5.1",
     "@vueuse/core": "^15.1.0",
     "@vueuse/nuxt": "^15.1.0",
     "better-auth": "1.7.17",
