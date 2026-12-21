@@ -185,10 +185,6 @@ onBeforeUnmount(() => {
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="text-base font-semibold text-highlighted">Configured Cameras</h2>
-          <p class="text-xs text-muted">
-            Live multi-camera previews from <code class="font-mono">app_settings</code>. Click a
-            tile to inspect its stream above.
-          </p>
         </div>
 
         <UToggle
@@ -223,7 +219,7 @@ onBeforeUnmount(() => {
       </template>
     </UEmpty>
 
-    <div v-else class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    <div v-else class="grid gap-3 grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
       <button
         v-for="cam in cameras"
         :key="cam.id"
@@ -301,13 +297,13 @@ onBeforeUnmount(() => {
         </div>
 
         <div
-          class="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 border-t border-default/80 bg-default/90 px-3 py-2 backdrop-blur-xs"
+          class="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 border-t border-default/80 bg-default/90 px-3 py-1 backdrop-blur-xs"
         >
-          <span class="min-w-0 truncate text-sm font-medium text-highlighted">{{ cam.label }}</span>
+          <span class="min-w-0 truncate text-xs font-medium text-highlighted">{{ cam.label }}</span>
 
           <UIcon
             name="i-lucide-maximize-2"
-            class="size-3.5 shrink-0 text-muted transition-colors group-hover:text-primary"
+            class="size-2.5 shrink-0 text-muted transition-colors group-hover:text-primary"
           />
         </div>
       </button>

@@ -32,7 +32,7 @@ const navItems = computed<NavigationMenuItem[][]>(() => [
       to: "/entries",
     },
     {
-      label: "Image Count",
+      label: "Analyze",
       icon: "i-lucide-scan-eye",
       to: "/analyze",
     },
@@ -67,7 +67,7 @@ const userMenuItems = computed<DropdownMenuItem[][]>(() => [
 
 <template>
   <UDashboardGroup>
-    <UDashboardSidebar collapsible resizable :min-size="10" :default-size="18" :max-size="18">
+    <UDashboardSidebar collapsible resizable :min-size="10" :default-size="18">
       <template #header="{ collapsed }">
         <NuxtLink
           to="/"
