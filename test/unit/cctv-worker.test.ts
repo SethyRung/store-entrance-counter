@@ -153,3 +153,44 @@ it("reads multipart frames when pipe chunks split both headers and payloads", as
   for await (const frame of readCameraFrames(chunks)) frames.push(frame.toString());
   expect(frames).toEqual(["jpeg", "next"]);
 });
+
+it("wakes an idle camera for snapshots, keeps it warm briefly, and times out cleanly", async () => {
+  vi.useFakeTimers();
+  let deliverFrames = true;
+  const source = new CctvCamera(async function* (signal) {
+    if (deliverFrames) yield Buffer.from("snap-jpeg");
+    if (!signal.aborted) await once(signal, "abort");
+  });
+
+  try {
+    const firstController = new AbortController();
+    const pendingSnap = source.snapshot(firstController.signal, 1000);
+    await vi.advanceTimersByTimeAsync(100);
+    expect((await pendingSnap)?.toString()).toBe("snap-jpeg");
+    expect(source.status()).toBe("live");
+
+    // Stays warm while tick runs within the 15s snapshot window.
+    await vi.advanceTimersByTimeAsync(5000);
+    source.tick(false, Date.now());
+    expect(source.status()).toBe("live");
+
+    // Stops capturing once the keep-alive window expires.
+    await vi.advanceTimersByTimeAsync(11_000);
+    source.tick(false, Date.now());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(source.status()).toBe("idle");
+
+    // Returns null if no frame arrives before waitMs.
+    deliverFrames = false;
+    const timeoutSnap = source.snapshot(new AbortController().signal, 300);
+    await vi.advanceTimersByTimeAsync(350);
+    expect(await timeoutSnap).toBeNull();
+
+    // Returns null immediately when signal is aborted.
+    const abortedController = new AbortController();
+    abortedController.abort();
+    expect(await source.snapshot(abortedController.signal, 500)).toBeNull();
+  } finally {
+    source.close();
+  }
+});

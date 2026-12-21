@@ -33,6 +33,7 @@ type Frame = { data: Buffer; capturedAt: number };
 export class CctvCamera {
   frame?: Frame;
   #viewers = 0;
+  #snapshotUntil = 0;
   #closed = false;
   #capture?: AbortController;
   #deadline = 0;
@@ -47,7 +48,7 @@ export class CctvCamera {
   }
 
   tick(counting: boolean, now: number) {
-    if (!counting && !this.#viewers) {
+    if (!counting && !this.#viewers && now >= this.#snapshotUntil) {
       this.#capture?.abort();
       this.frame = undefined;
       this.#reconnectAt = 0;
@@ -63,6 +64,23 @@ export class CctvCamera {
       this.#deadline = now + 12_000;
       void this.#readFrames(this.#capture.signal);
     }
+  }
+
+  async snapshot(signal: AbortSignal, waitMs = 6000): Promise<Buffer | null> {
+    if (signal.aborted || this.#closed) return null;
+    const deadline = Date.now() + waitMs;
+    this.#snapshotUntil = Math.max(this.#snapshotUntil, Date.now() + 15_000);
+    this.tick(false, Date.now());
+    while (!signal.aborted && !this.#closed) {
+      if (this.frame) return this.frame.data;
+      if (Date.now() >= deadline) return null;
+      try {
+        await delay(100, undefined, { signal });
+      } catch {
+        return null;
+      }
+    }
+    return null;
   }
 
   async *preview(signal: AbortSignal) {
@@ -87,6 +105,7 @@ export class CctvCamera {
 
   close() {
     this.#closed = true;
+    this.#snapshotUntil = 0;
     this.#capture?.abort();
   }
 

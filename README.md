@@ -52,16 +52,17 @@ Use `"geminiMode": "live"` with a stored Gemini key to send uploaded images and 
 
 Use a Better Auth administrator session for all routes below. JSON responses contain `status` with `code`, `message`, `requestId`, and `requestTime`, plus the result in `data`. Errors return the relevant HTTP status with `data: null`.
 
-| Endpoint                                  | Behavior                                                                                  |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `GET /api/settings`                       | Read camera list, counting mode, encryption readiness, and masked secret flags            |
-| `PUT /api/settings`                       | Save camera URLs, counting mode, and Gemini key with optimistic `version` locking         |
-| `POST /api/decisions/count`               | Count people in one uploaded image                                                        |
-| `GET /api/cctv/status`                    | Read camera availability, counting mode, selected camera, session state, and latest count |
-| `GET /api/cctv/preview?cameraId=entrance` | Stream the selected camera as MJPEG                                                       |
-| `POST /api/cctv/control`                  | Start, pause, resume, or stop counting                                                    |
-| `PUT /api/customer-entries/:date`         | Save the total customer entries for a store-local day                                     |
-| `GET /api/customer-entries`               | List daily customer entry totals for reports                                              |
+| Endpoint                                   | Behavior                                                                                  |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `GET /api/settings`                        | Read camera list, counting mode, encryption readiness, and masked secret flags            |
+| `PUT /api/settings`                        | Save camera URLs, counting mode, and Gemini key with optimistic `version` locking         |
+| `POST /api/decisions/count`                | Count people in one uploaded image                                                        |
+| `GET /api/cctv/status`                     | Read camera availability, counting mode, selected camera, session state, and latest count |
+| `GET /api/cctv/preview?cameraId=entrance`  | Stream the selected camera as MJPEG                                                       |
+| `GET /api/cctv/snapshot?cameraId=entrance` | Fetch a single JPEG frame from a configured camera for preview grids                      |
+| `POST /api/cctv/control`                   | Start, pause, resume, or stop counting                                                    |
+| `PUT /api/customer-entries/:date`          | Save the total customer entries for a store-local day                                     |
+| `GET /api/customer-entries`                | List daily customer entry totals for reports                                              |
 
 ### Count people in an image
 
