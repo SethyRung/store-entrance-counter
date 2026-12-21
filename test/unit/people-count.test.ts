@@ -75,7 +75,7 @@ afterAll(async () => {
 beforeEach(() => {
   requireUserSession.mockResolvedValue({ user: { role: "admin" } });
   vi.stubGlobal("requireUserSession", requireUserSession);
-  loadAppSettings.mockResolvedValue({ geminiMode: "live", geminiApiKey: "test" });
+  loadAppSettings.mockResolvedValue({ geminiApiKey: "test" });
   decide.mockImplementation(async ({ questions }) =>
     "people_range" in questions ? rangeAnswer : scoreAnswer,
   );
@@ -257,25 +257,14 @@ it.each([
   expect(loadAppSettings).not.toHaveBeenCalled();
 });
 
-it.each([{}, { geminiApiKey: "test" }])(
-  "defaults to mock counts without calling Gemini (%j)",
+it.each([{}, { geminiApiKey: "   " }])(
+  "returns 503 without calling Gemini when the API key is missing (%j)",
   async (config) => {
     loadAppSettings.mockResolvedValue(config);
-    const response = await send(jpeg);
-    expect(response.headers.get("X-Count-Mode")).toBe("mock");
-    expect(await response.json()).toMatchObject({
-      status: { code: "SUCCESS" },
-      data: { count: 3, overLimit: false },
-    });
+    expect((await send(jpeg)).status).toBe(503);
     expect(decide).not.toHaveBeenCalled();
   },
 );
-
-it("returns 503 when live mode is enabled and the Gemini key is missing", async () => {
-  loadAppSettings.mockResolvedValue({ geminiMode: "live" });
-  expect((await send(jpeg)).status).toBe(503);
-  expect(decide).not.toHaveBeenCalled();
-});
 
 it.each(["safety", "prohibited_content", "blocklist", "image_safety", "content_blocked"])(
   "passes the Gemini 400 %s error code and message through",

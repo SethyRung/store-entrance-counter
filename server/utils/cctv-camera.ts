@@ -30,6 +30,7 @@ export async function* readCameraFrames(chunks: AsyncIterable<Buffer>) {
 
 export type CctvFrame = { data: Buffer; capturedAt: number; base64?: string };
 export type CctvCameraPacket = Buffer | { kind: "main" | "grid"; data: Buffer };
+export type CameraBufferConfig = { fps: number; retentionMs: number };
 
 export class CctvCamera {
   frame?: CctvFrame;
@@ -41,6 +42,11 @@ export class CctvCamera {
   #deadline = 0;
   #reconnectAt = 0;
   #waiters = new Set<() => void>();
+  #buffer: CctvFrame[] = [];
+  #lastBufferedAt = 0;
+  #lastGridAt = 0;
+  #bufferIntervalMs = 0;
+  #bufferRetentionMs = 0;
 
   constructor(private readonly connect: (signal: AbortSignal) => AsyncIterable<CctvCameraPacket>) {}
 
@@ -55,6 +61,26 @@ export class CctvCamera {
     const waiters = Array.from(this.#waiters);
     this.#waiters.clear();
     for (const wake of waiters) wake();
+  }
+
+  #pruneBuffer(now: number) {
+    if (!this.#buffer.length || this.#bufferRetentionMs <= 0) return;
+    const cutoff = now - this.#bufferRetentionMs;
+    while (this.#buffer.length > 0 && this.#buffer[0]!.capturedAt < cutoff) {
+      this.#buffer.shift();
+    }
+  }
+
+  #pushBufferedFrame(frame: CctvFrame) {
+    if (this.#bufferIntervalMs <= 0) return;
+    if (frame.capturedAt - this.#lastBufferedAt < this.#bufferIntervalMs) return;
+    this.#lastBufferedAt = frame.capturedAt;
+    this.#buffer.push(frame);
+    this.#pruneBuffer(frame.capturedAt);
+  }
+
+  getBufferedFrames(fromMs: number, toMs: number): CctvFrame[] {
+    return this.#buffer.filter((frame) => frame.capturedAt >= fromMs && frame.capturedAt <= toMs);
   }
 
   waitForUpdate(signal: AbortSignal, timeoutMs?: number): Promise<void> {
@@ -75,7 +101,26 @@ export class CctvCamera {
     });
   }
 
-  tick(counting: boolean, now: number) {
+  #ensureCapturing(now: number) {
+    if (!this.#capture && now >= this.#reconnectAt) {
+      this.#capture = new AbortController();
+      this.#deadline = now + 12_000;
+      void this.#readFrames(this.#capture.signal);
+    }
+  }
+
+  tick(counting: boolean, now: number, buffer?: CameraBufferConfig) {
+    if (counting && buffer) {
+      this.#bufferIntervalMs = Math.max(100, Math.floor(1000 / Math.max(1, buffer.fps)));
+      this.#bufferRetentionMs = Math.max(1000, buffer.retentionMs);
+      this.#pruneBuffer(now);
+    } else {
+      this.#buffer.length = 0;
+      this.#lastBufferedAt = 0;
+      this.#bufferIntervalMs = 0;
+      this.#bufferRetentionMs = 0;
+    }
+
     if (!counting && !this.#viewers && now >= this.#snapshotUntil) {
       this.#capture?.abort();
       this.frame = undefined;
@@ -91,16 +136,12 @@ export class CctvCamera {
       this.#capture.abort();
       this.#notify();
     }
-    if (!this.#capture && now >= this.#reconnectAt) {
-      this.#capture = new AbortController();
-      this.#deadline = now + 12_000;
-      void this.#readFrames(this.#capture.signal);
-    }
+    this.#ensureCapturing(now);
   }
 
   acquireViewer(): () => void {
     this.#viewers++;
-    if (!this.#closed) this.tick(false, Date.now());
+    if (!this.#closed) this.#ensureCapturing(Date.now());
     let released = false;
     return () => {
       if (released) return;
@@ -113,7 +154,7 @@ export class CctvCamera {
     if (signal.aborted || this.#closed) return null;
     const deadline = Date.now() + waitMs;
     this.#snapshotUntil = Math.max(this.#snapshotUntil, Date.now() + 15_000);
-    this.tick(false, Date.now());
+    this.#ensureCapturing(Date.now());
     while (!signal.aborted && !this.#closed) {
       if (this.frame) return this.frame.data;
       const remaining = deadline - Date.now();
@@ -148,6 +189,7 @@ export class CctvCamera {
   close() {
     this.#closed = true;
     this.#snapshotUntil = 0;
+    this.#buffer.length = 0;
     this.#capture?.abort();
     this.#notify();
   }
@@ -159,10 +201,17 @@ export class CctvCamera {
         const capturedAt = Date.now();
         if (Buffer.isBuffer(packet) || packet.kind === "main") {
           const data = Buffer.isBuffer(packet) ? packet : packet.data;
-          this.frame = { data, capturedAt };
+          const frame: CctvFrame = { data, capturedAt };
+          this.frame = frame;
           this.#deadline = capturedAt + 12_000;
+          if (capturedAt - this.#lastGridAt > 1000) {
+            this.#pushBufferedFrame(frame);
+          }
         } else {
-          this.gridFrame = { data: packet.data, capturedAt };
+          const frame: CctvFrame = { data: packet.data, capturedAt };
+          this.gridFrame = frame;
+          this.#lastGridAt = capturedAt;
+          this.#pushBufferedFrame(frame);
         }
         this.#notify();
       }

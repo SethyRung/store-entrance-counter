@@ -2,6 +2,13 @@ import { GoogleGenAI } from "@google/genai";
 import type { Decisions } from "@google/genai";
 import { createError } from "h3";
 import { z } from "zod";
+import {
+  createScoreAnswerSchema,
+  noulAnswerSchema,
+  pickArgmaxScore,
+  probabilitySchema,
+  throwGeminiDecisionError,
+} from "./decision-answers";
 import type { ImageInput } from "./read-image";
 
 const MAX_COUNT = 100;
@@ -25,84 +32,35 @@ const countCriteria = (range: CountRange) =>
     return `${count} ${count === 1 ? "person" : "people"}`;
   });
 const baseCriteria = countCriteria(baseRange);
-const probability = z.number().min(0).max(1);
-const limitAnswerSchema = z.object({
-  over_limit: z.object({ type: z.literal("noul"), noul: probability, confidence: probability }),
-});
+const limitAnswerSchema = z.object({ over_limit: noulAnswerSchema });
 const rangeAnswerSchema = z.object({
   people_range: z.object({
     type: z.literal("choice"),
     choice: z.string(),
-    confidence: probability,
+    confidence: probabilitySchema,
   }),
 });
-const geminiErrorSchema = z.object({
-  status: z.number().optional(),
-  statusCode: z.number().optional(),
-  error: z.unknown(),
-});
-const safetyDetailsSchema = z.object({
-  code: z.enum(["safety", "prohibited_content", "blocklist", "image_safety", "content_blocked"]),
-  message: z.string(),
-});
-const safetyPayloadSchema = z.union([
-  z.object({ error: safetyDetailsSchema }).transform(({ error }) => error),
-  safetyDetailsSchema,
-]);
 
 function parseCountScore(answers: Decisions.CreateDecisionResponse["answers"], criteria: string[]) {
   const scoreAnswer = z
-    .object({
-      people_count: z.object({
-        type: z.literal("score"),
-        confidence: probability,
-        probabilities: z
-          .partialRecord(z.enum(Object.keys(criteria)), probability)
-          .refine((probabilities) =>
-            Object.values(probabilities).some((value) => (value ?? 0) > 0),
-          ),
-      }),
-    })
+    .object({ people_count: createScoreAnswerSchema(criteria.length) })
     .safeParse(answers);
   if (!scoreAnswer.success) {
     throw createError({ statusCode: 502, statusMessage: "Gemini did not return a valid count." });
   }
 
   const count = scoreAnswer.data.people_count;
-  let mostLikely = 0;
-  for (let level = 1; level < criteria.length; level++) {
-    if ((count.probabilities[level] ?? 0) > (count.probabilities[mostLikely] ?? 0)) {
-      mostLikely = level;
-    }
-  }
-  return { level: mostLikely, confidence: count.confidence };
+  const { level } = pickArgmaxScore(count.probabilities, criteria.length);
+  return { level, confidence: count.confidence };
 }
 
 export type PeopleCounter = {
-  mode: "mock" | "live";
   count?: (image: ImageInput, signal?: AbortSignal) => ReturnType<typeof countPeople>;
 };
 
-export function createPeopleCounter(config: {
-  geminiMode?: string;
-  geminiApiKey?: string;
-}): PeopleCounter {
-  if (config.geminiMode !== "live") {
-    return {
-      mode: "mock",
-      count: async () => ({
-        count: 3,
-        overLimit: false,
-        rangeConfidence: 0.9,
-        countConfidence: 0.9,
-        overLimitConfidence: 0.9,
-      }),
-    };
-  }
-
+export function createPeopleCounter(config: { geminiApiKey?: string }): PeopleCounter {
   const key = config.geminiApiKey?.trim();
   return {
-    mode: "live",
     count: key ? (image, signal) => countPeople(image, key, signal) : undefined,
   };
 }
@@ -130,23 +88,13 @@ async function countPeople(image: ImageInput, apiKey: string, signal?: AbortSign
           ...(signal && { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) }),
         },
       )
-      .catch((error: unknown) => {
-        const upstream = geminiErrorSchema.safeParse(error);
-        if (upstream.success && (upstream.data.statusCode ?? upstream.data.status) === 400) {
-          const safety = safetyPayloadSchema.safeParse(upstream.data.error);
-          if (safety.success) {
-            throw createError({
-              statusCode: 400,
-              statusMessage: "Gemini blocked the image.",
-              data: safety.data,
-            });
-          }
-        }
-        throw createError({
-          statusCode: 502,
-          statusMessage: "Gemini could not analyze the image.",
-        });
-      });
+      .catch((error: unknown) =>
+        throwGeminiDecisionError(
+          error,
+          "Gemini could not analyze the image.",
+          "Gemini blocked the image.",
+        ),
+      );
   };
 
   const countInstructions = "Count the exact number of people visible in the photo.";
