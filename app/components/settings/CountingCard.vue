@@ -1,29 +1,46 @@
 <script setup lang="ts">
-import type { GeminiMode } from "#shared/utils/settings";
+import type {
+  CountingConfigSummary,
+  VideoProcessingMode,
+  VideoResolution,
+} from "#shared/types/counter";
 
 defineProps<{
   hasGeminiApiKey: boolean;
   disabled?: boolean;
 }>();
 
-const geminiMode = defineModel<GeminiMode>("geminiMode", { required: true });
 const geminiApiKey = defineModel<string>("geminiApiKey", { required: true });
 const clearGeminiApiKey = defineModel<boolean>("clearGeminiApiKey", { required: true });
+const counting = defineModel<CountingConfigSummary>("counting", { required: true });
 
 const showApiKey = ref(false);
 
-const modeOptions = [
-  {
-    label: "Mock mode",
-    value: "mock",
-    description: "Returns a fixed count of 3 for testing without calling the Gemini API.",
-  },
-  {
-    label: "Live Gemini Decisions",
-    value: "live",
-    description: "Uses gemini-decision-2 to count people on uploaded photos and 5s CCTV frames.",
-  },
+const resolutionItems: { label: string; value: VideoResolution }[] = [
+  { label: "Low (faster & lower token cost)", value: "low" },
+  { label: "Medium (sharper doorway detail)", value: "medium" },
 ];
+
+const processingItems: { label: string; value: VideoProcessingMode }[] = [
+  { label: "Auto (model chooses)", value: "auto" },
+  { label: "Static (fixed frame sampling)", value: "static" },
+  { label: "Agentic (adaptive video focus)", value: "agentic" },
+];
+
+const commonTimezones = [
+  "UTC",
+  "Asia/Bangkok",
+  "Asia/Singapore",
+  "Asia/Tokyo",
+  "Europe/London",
+  "America/New_York",
+  "America/Los_Angeles",
+];
+
+function useBrowserTimezone() {
+  const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (detected) counting.value.storeTimezone = detected;
+}
 
 function onToggleClear(value: boolean | "indeterminate") {
   const checked = value === true;
@@ -35,47 +52,36 @@ function onToggleClear(value: boolean | "indeterminate") {
 </script>
 
 <template>
-  <UCard>
-    <template #header>
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 class="text-base font-semibold text-highlighted">Counting Mode &amp; Gemini API</h2>
-          <p class="text-xs text-muted">
-            Choose between deterministic mock counts or live Gemini Decisions inference.
-          </p>
+  <div class="space-y-6">
+    <UCard>
+      <template #header>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-semibold text-highlighted">Gemini Decisions API</h2>
+            <p class="text-xs text-muted">
+              Uses <code class="font-mono">gemini-decision-2</code> for entrance video windows and
+              single-photo analysis.
+            </p>
+          </div>
+
+          <UBadge
+            :color="hasGeminiApiKey && !clearGeminiApiKey ? 'success' : 'warning'"
+            variant="subtle"
+            :label="hasGeminiApiKey && !clearGeminiApiKey ? 'Key saved' : 'No saved key'"
+          />
         </div>
+      </template>
 
-        <UBadge
-          :color="hasGeminiApiKey && !clearGeminiApiKey ? 'success' : 'neutral'"
-          variant="subtle"
-          :label="hasGeminiApiKey && !clearGeminiApiKey ? 'Key saved' : 'No saved key'"
-        />
-      </div>
-    </template>
-
-    <div class="space-y-6">
-      <UFormField name="geminiMode" label="Counting engine">
-        <URadioGroup
-          id="settings-gemini-mode"
-          v-model="geminiMode"
-          :items="modeOptions"
-          variant="card"
-          :disabled="disabled"
-          class="w-full"
-        />
-      </UFormField>
-
-      <div class="space-y-2 border-t border-default pt-5">
+      <div class="space-y-3">
         <UFormField
           name="geminiApiKey"
           label="Gemini API key"
-          :required="geminiMode === 'live' && (!hasGeminiApiKey || clearGeminiApiKey)"
           :help="
             clearGeminiApiKey
               ? 'Saved key will be removed when you save settings.'
               : hasGeminiApiKey
                 ? 'Saved securely. Leave blank to keep; enter a new value to rotate.'
-                : 'Required when Live Gemini Decisions mode is selected.'
+                : 'Required before starting live entrance counting or analyzing images.'
           "
         >
           <UInput
@@ -108,6 +114,130 @@ function onToggleClear(value: boolean | "indeterminate") {
           @update:model-value="onToggleClear"
         />
       </div>
-    </div>
-  </UCard>
+    </UCard>
+
+    <UCard>
+      <template #header>
+        <div>
+          <h2 class="text-base font-semibold text-highlighted">
+            Entrance Clip &amp; Window Config
+          </h2>
+          <p class="text-xs text-muted">
+            Controls synchronized multi-angle MP4 windowing, overlap context, and store midnight
+            rollover.
+          </p>
+        </div>
+      </template>
+
+      <div class="grid gap-4 sm:grid-cols-2">
+        <UFormField
+          name="counting.storeTimezone"
+          label="Store timezone (IANA)"
+          help="Daily counts roll over at midnight in this timezone."
+          class="sm:col-span-2"
+        >
+          <div class="flex flex-wrap items-center gap-2">
+            <UInput
+              id="settings-counting-timezone"
+              v-model="counting.storeTimezone"
+              list="store-timezone-suggestions"
+              placeholder="Asia/Bangkok"
+              :disabled="disabled"
+              class="min-w-60 flex-1 font-mono"
+            />
+            <UButton
+              icon="i-lucide-globe"
+              label="Use Browser TZ"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              :disabled="disabled"
+              @click="useBrowserTimezone"
+            />
+          </div>
+          <datalist id="store-timezone-suggestions">
+            <option v-for="tz in commonTimezones" :key="tz" :value="tz" />
+          </datalist>
+        </UFormField>
+
+        <UFormField
+          name="counting.clipDurationSec"
+          label="Clip window duration (seconds)"
+          help="5 to 60 seconds per scored window (30s recommended to reduce boundary splits)."
+        >
+          <UInputNumber
+            v-model="counting.clipDurationSec"
+            :min="5"
+            :max="60"
+            :step="1"
+            :disabled="disabled"
+            class="w-full"
+          />
+        </UFormField>
+
+        <UFormField
+          name="counting.clipOverlapSec"
+          label="Leading context overlap (seconds)"
+          help="0 to 5 seconds prepended as [CONTEXT] (set 0 to disable overlap)."
+        >
+          <UInputNumber
+            v-model="counting.clipOverlapSec"
+            :min="0"
+            :max="5"
+            :step="0.5"
+            :disabled="disabled"
+            class="w-full"
+          />
+        </UFormField>
+
+        <UFormField
+          name="counting.clipFps"
+          label="Clip frame rate (FPS)"
+          help="2 to 5 FPS encoded into MP4 clips."
+        >
+          <UInputNumber
+            v-model="counting.clipFps"
+            :min="2"
+            :max="5"
+            :step="1"
+            :disabled="disabled"
+            class="w-full"
+          />
+        </UFormField>
+
+        <UFormField
+          name="counting.minEntryConfidence"
+          label="Minimum entry confidence"
+          help="Ignore borderline detections below this has_entry probability (e.g. 0.70 filters boundary echoes)."
+        >
+          <UInputNumber
+            v-model="counting.minEntryConfidence"
+            :min="0.5"
+            :max="0.99"
+            :step="0.05"
+            :disabled="disabled"
+            class="w-full"
+          />
+        </UFormField>
+
+        <UFormField name="counting.videoResolution" label="Gemini video resolution">
+          <USelect
+            v-model="counting.videoResolution"
+            :items="resolutionItems"
+            :disabled="disabled"
+            class="w-full"
+          />
+        </UFormField>
+
+        <UFormField name="counting.videoProcessing" label="Gemini video processing">
+          <USelect
+            v-model="counting.videoProcessing"
+            :items="processingItems"
+            :disabled="disabled"
+            class="w-full"
+          />
+        </UFormField>
+      </div>
+    </UCard>
+  </div>
 </template>

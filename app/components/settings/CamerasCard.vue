@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { CameraViewSide, DoorwayGeometry } from "#shared/types/counter";
 import { MAX_CAMERAS } from "#shared/utils/settings";
 
 export interface CameraFormRow {
@@ -8,10 +9,21 @@ export interface CameraFormRow {
   rtspUrl: string;
   persisted: boolean;
   hasUrl: boolean;
+  enabledForCounting: boolean;
+  viewSide: CameraViewSide;
+  doorNotes: string;
+  doorGeometry: DoorwayGeometry | null;
+  referenceImage: string | null;
+  hasReferenceImage: boolean;
+  clearReferenceImage: boolean;
 }
 
 const props = defineProps<{
   disabled?: boolean;
+}>();
+
+const emit = defineEmits<{
+  calibrate: [index: number];
 }>();
 
 const cameras = defineModel<CameraFormRow[]>({ required: true });
@@ -20,6 +32,12 @@ const dragIndex = ref<number | null>(null);
 const dropIndex = ref<number | null>(null);
 
 const canSort = computed(() => !props.disabled && cameras.value.length > 1);
+
+const viewSideItems: { label: string; value: CameraViewSide }[] = [
+  { label: "Outside (facing entrance)", value: "outside" },
+  { label: "Inside (facing entrance)", value: "inside" },
+  { label: "Overhead (top-down)", value: "overhead" },
+];
 
 function addCamera() {
   if (cameras.value.length >= MAX_CAMERAS) return;
@@ -30,6 +48,13 @@ function addCamera() {
     rtspUrl: "",
     persisted: false,
     hasUrl: false,
+    enabledForCounting: true,
+    viewSide: "outside",
+    doorNotes: "",
+    doorGeometry: null,
+    referenceImage: null,
+    hasReferenceImage: false,
+    clearReferenceImage: false,
   });
 }
 
@@ -37,6 +62,15 @@ function removeCamera(index: number) {
   const removed = cameras.value.splice(index, 1)[0];
   if (removed) {
     delete revealedKeys[removed.key];
+  }
+}
+
+function clearCalibration(cam: CameraFormRow) {
+  cam.doorGeometry = null;
+  cam.referenceImage = null;
+  if (cam.hasReferenceImage) {
+    cam.clearReferenceImage = true;
+    cam.hasReferenceImage = false;
   }
 }
 
@@ -85,6 +119,10 @@ function onDragEnd() {
   dragIndex.value = null;
   dropIndex.value = null;
 }
+
+function isCalibrated(cam: CameraFormRow): boolean {
+  return Boolean(cam.doorGeometry && (cam.referenceImage || cam.hasReferenceImage));
+}
 </script>
 
 <template>
@@ -92,10 +130,13 @@ function onDragEnd() {
     <template #header>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 class="text-base font-semibold text-highlighted">RTSP Cameras</h2>
+          <h2 class="text-base font-semibold text-highlighted">
+            Entrance Cameras &amp; Calibration
+          </h2>
           <p class="text-xs text-muted">
             Stream credentials are encrypted with AES-256-GCM before storage in
-            <code class="font-mono">app_settings</code>.
+            <code class="font-mono">app_settings</code>. All enabled angles monitor one shared
+            entrance group.
           </p>
         </div>
 
@@ -115,7 +156,7 @@ function onDragEnd() {
       icon="i-lucide-camera-off"
       variant="naked"
       title="No cameras configured"
-      description="Add an entrance camera ID and RTSP stream URL to enable live preview and background counting."
+      description="Add an entrance camera label and RTSP stream URL to enable live preview and walk-in counting."
     >
       <template #actions>
         <UButton
@@ -151,7 +192,7 @@ function onDragEnd() {
           @dragstart="onDragStart(index, $event)"
           @dragend="onDragEnd"
         >
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <UIcon
               v-if="cameras.length > 1"
               name="i-lucide-grip-vertical"
@@ -165,6 +206,18 @@ function onDragEnd() {
               variant="subtle"
               size="sm"
               :label="cam.persisted && cam.hasUrl ? 'Saved' : 'New'"
+            />
+            <UBadge
+              :color="cam.enabledForCounting ? 'primary' : 'neutral'"
+              variant="subtle"
+              size="sm"
+              :label="cam.enabledForCounting ? 'Entrance Group' : 'Preview Only'"
+            />
+            <UBadge
+              :color="isCalibrated(cam) ? 'success' : 'warning'"
+              variant="subtle"
+              size="sm"
+              :label="isCalibrated(cam) ? 'Calibrated' : 'Uncalibrated'"
             />
             <UBadge
               v-if="cam.persisted && cam.id"
@@ -210,12 +263,12 @@ function onDragEnd() {
             :name="`cameras.${index}.label`"
             label="Label"
             required
-            help="Display name shown on Live Monitor. You can rename this anytime."
+            help="Display name shown on Live Monitor and passed to Gemini."
           >
             <UInput
               :id="`settings-camera-${cam.key}-label`"
               v-model="cam.label"
-              placeholder="Main Entrance"
+              placeholder="Outside Front Left"
               :disabled="disabled"
               class="w-full"
             />
@@ -257,6 +310,102 @@ function onDragEnd() {
               </template>
             </UInput>
           </UFormField>
+        </div>
+
+        <div class="grid gap-4 border-t border-default pt-4 sm:grid-cols-2">
+          <UFormField :name="`cameras.${index}.viewSide`" label="Camera angle">
+            <USelect
+              v-model="cam.viewSide"
+              :items="viewSideItems"
+              :disabled="disabled"
+              class="w-full"
+            />
+          </UFormField>
+
+          <UFormField
+            :name="`cameras.${index}.enabledForCounting`"
+            label="Entrance counting"
+            help="Include this camera's video angle in synchronized Decision windows."
+          >
+            <div class="flex h-9 items-center">
+              <USwitch
+                v-model="cam.enabledForCounting"
+                :label="cam.enabledForCounting ? 'Included in entrance group' : 'Preview only'"
+                :disabled="disabled"
+              />
+            </div>
+          </UFormField>
+        </div>
+
+        <UFormField
+          :name="`cameras.${index}.doorNotes`"
+          label="Doorway description (sent to Gemini)"
+          help="Describe where the door is and what direction means entering."
+        >
+          <UInput
+            v-model="cam.doorNotes"
+            placeholder="e.g. Glass door center-right; walking toward the counter = entering"
+            :disabled="disabled"
+            class="w-full"
+          />
+        </UFormField>
+
+        <div
+          class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default bg-muted/20 p-3"
+        >
+          <div class="flex items-center gap-3">
+            <img
+              v-if="cam.referenceImage"
+              :src="cam.referenceImage"
+              :alt="`Doorway reference for ${cam.label || 'camera'}`"
+              class="h-14 w-24 shrink-0 rounded border border-default object-cover"
+            />
+            <div
+              v-else
+              class="flex h-14 w-24 shrink-0 items-center justify-center rounded border border-dashed border-default bg-default text-muted"
+            >
+              <UIcon name="i-lucide-scan" class="size-5" />
+            </div>
+
+            <div class="text-xs">
+              <p class="font-medium text-highlighted">
+                {{
+                  isCalibrated(cam)
+                    ? "Doorway box & IN arrow calibrated"
+                    : "Doorway overlay not calibrated"
+                }}
+              </p>
+              <p class="text-muted">
+                {{
+                  cam.doorGeometry
+                    ? `Box (${cam.doorGeometry.box.x.toFixed(2)}, ${cam.doorGeometry.box.y.toFixed(2)}) · Arrow to (${cam.doorGeometry.arrow.toX.toFixed(2)}, ${cam.doorGeometry.arrow.toY.toFixed(2)})`
+                    : "Mark the door box and IN direction on a snapshot for reference + video overlay."
+                }}
+              </p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <UButton
+              icon="i-lucide-crosshair"
+              :label="isCalibrated(cam) ? 'Recalibrate' : 'Calibrate Doorway'"
+              color="primary"
+              variant="outline"
+              size="xs"
+              :disabled="disabled"
+              @click="emit('calibrate', index)"
+            />
+            <UButton
+              v-if="cam.doorGeometry || cam.referenceImage || cam.hasReferenceImage"
+              icon="i-lucide-x"
+              label="Clear"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              :disabled="disabled"
+              @click="clearCalibration(cam)"
+            />
+          </div>
         </div>
       </div>
     </div>

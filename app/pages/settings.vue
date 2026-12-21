@@ -1,10 +1,15 @@
 <script setup lang="ts">
+import type { CountingConfigSummary, DoorwayGeometry } from "#shared/types/counter";
 import type { ApiResponse } from "#shared/types/response";
 import { isSuccessResponse } from "#shared/types/response";
 import {
   cameraLabelSchema,
-  geminiModeSchema,
+  cameraViewSideSchema,
+  countingConfigSchema,
+  DEFAULT_COUNTING_CONFIG,
+  doorwayGeometrySchema,
   MAX_CAMERAS,
+  referenceImageSchema,
   rtspUrlSchema,
   type AdminSettingsResponse,
 } from "#shared/utils/settings";
@@ -28,16 +33,16 @@ const SETTINGS_SECTIONS = [
 const activeSection = ref("cameras");
 
 interface SettingsFormState {
-  geminiMode: "mock" | "live";
   geminiApiKey: string;
   clearGeminiApiKey: boolean;
+  counting: CountingConfigSummary;
   cameras: CameraFormRow[];
 }
 
 const formState = reactive<SettingsFormState>({
-  geminiMode: "mock",
   geminiApiKey: "",
   clearGeminiApiKey: false,
+  counting: { ...DEFAULT_COUNTING_CONFIG },
   cameras: [],
 });
 
@@ -49,25 +54,37 @@ const saveError = ref("");
 const isConflict = ref(false);
 const baseline = ref("");
 
+const calibrationOpen = ref(false);
+const calibratingIndex = ref<number | null>(null);
+const calibratingCamera = computed(() =>
+  calibratingIndex.value === null ? null : (formState.cameras[calibratingIndex.value] ?? null),
+);
+
 function snapshotState() {
   return JSON.stringify({
-    geminiMode: formState.geminiMode,
     geminiApiKey: formState.geminiApiKey.trim(),
     clearGeminiApiKey: formState.clearGeminiApiKey,
+    counting: formState.counting,
     cameras: formState.cameras.map((cam) => ({
       id: cam.id.trim(),
       label: cam.label.trim(),
       rtspUrl: cam.rtspUrl.trim(),
       persisted: cam.persisted,
+      enabledForCounting: cam.enabledForCounting,
+      viewSide: cam.viewSide,
+      doorNotes: cam.doorNotes.trim(),
+      doorGeometry: cam.doorGeometry,
+      referenceImage: cam.referenceImage,
+      clearReferenceImage: cam.clearReferenceImage,
     })),
   });
 }
 
 function applyResponse(data: AdminSettingsResponse) {
   serverSettings.value = data;
-  formState.geminiMode = data.geminiMode;
   formState.geminiApiKey = "";
   formState.clearGeminiApiKey = false;
+  formState.counting = { ...data.counting };
   formState.cameras = data.cameras.map((cam) => ({
     key: cam.id,
     id: cam.id,
@@ -75,6 +92,13 @@ function applyResponse(data: AdminSettingsResponse) {
     rtspUrl: "",
     persisted: true,
     hasUrl: cam.hasUrl,
+    enabledForCounting: cam.enabledForCounting,
+    viewSide: cam.viewSide,
+    doorNotes: cam.doorNotes,
+    doorGeometry: cam.doorGeometry,
+    referenceImage: cam.referenceImage,
+    hasReferenceImage: cam.hasReferenceImage,
+    clearReferenceImage: false,
   }));
   saveError.value = "";
   isConflict.value = false;
@@ -86,9 +110,9 @@ const dirty = computed(() => Boolean(serverSettings.value) && snapshotState() !=
 const formSchema = computed(() =>
   z
     .object({
-      geminiMode: geminiModeSchema,
       geminiApiKey: z.string().trim(),
       clearGeminiApiKey: z.boolean(),
+      counting: countingConfigSchema,
       cameras: z
         .array(
           z.object({
@@ -98,6 +122,13 @@ const formSchema = computed(() =>
             rtspUrl: z.string().trim(),
             persisted: z.boolean(),
             hasUrl: z.boolean(),
+            enabledForCounting: z.boolean(),
+            viewSide: cameraViewSideSchema,
+            doorNotes: z.string().trim().max(300, "Use 300 characters or fewer."),
+            doorGeometry: doorwayGeometrySchema.nullable(),
+            referenceImage: referenceImageSchema,
+            hasReferenceImage: z.boolean(),
+            clearReferenceImage: z.boolean(),
           }),
         )
         .max(MAX_CAMERAS),
@@ -121,17 +152,6 @@ const formSchema = computed(() =>
           });
         }
       });
-
-      const hasExistingKey = Boolean(serverSettings.value?.hasGeminiApiKey);
-      const effectiveKey =
-        Boolean(input.geminiApiKey) || (hasExistingKey && !input.clearGeminiApiKey);
-      if (input.geminiMode === "live" && !effectiveKey) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["geminiApiKey"],
-          message: "Enter a Gemini API key to use Live mode.",
-        });
-      }
     }),
 );
 
@@ -163,6 +183,23 @@ async function reloadSettings() {
   await loadSettings();
 }
 
+function openCalibration(index: number) {
+  calibratingIndex.value = index;
+  calibrationOpen.value = true;
+}
+
+function handleCalibrationApplied(payload: {
+  doorGeometry: DoorwayGeometry;
+  referenceImage: string;
+}) {
+  const cam = calibratingCamera.value;
+  if (!cam) return;
+  cam.doorGeometry = payload.doorGeometry;
+  cam.referenceImage = payload.referenceImage;
+  cam.hasReferenceImage = true;
+  cam.clearReferenceImage = false;
+}
+
 async function saveSettings() {
   if (!serverSettings.value || !serverSettings.value.encryptionReady || saving.value) return;
   saving.value = true;
@@ -172,13 +209,25 @@ async function saveSettings() {
   try {
     const payload = {
       version: serverSettings.value.version,
-      geminiMode: formState.geminiMode,
       ...(formState.geminiApiKey.trim() ? { geminiApiKey: formState.geminiApiKey.trim() } : {}),
       ...(formState.clearGeminiApiKey ? { clearGeminiApiKey: true } : {}),
+      counting: {
+        ...formState.counting,
+        storeTimezone: formState.counting.storeTimezone.trim(),
+      },
       cameras: formState.cameras.map((cam) => ({
         ...(cam.id.trim() ? { id: cam.id.trim() } : {}),
         label: cam.label.trim(),
         ...(cam.rtspUrl.trim() ? { rtspUrl: cam.rtspUrl.trim() } : {}),
+        enabledForCounting: cam.enabledForCounting,
+        viewSide: cam.viewSide,
+        doorNotes: cam.doorNotes.trim(),
+        doorGeometry: cam.doorGeometry,
+        ...(cam.clearReferenceImage
+          ? { clearReferenceImage: true }
+          : cam.referenceImage
+            ? { referenceImage: cam.referenceImage }
+            : {}),
       })),
     };
 
@@ -214,7 +263,7 @@ async function onFormError(event: FormErrorEvent) {
   const first = event.errors[0];
   if (!first) return;
   saveError.value = first.message;
-  if (first.name?.startsWith("gemini")) {
+  if (first.name?.startsWith("gemini") || first.name?.startsWith("counting")) {
     activeSection.value = "counting";
   } else {
     activeSection.value = "cameras";
@@ -361,20 +410,34 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm("Leave with unsaved sett
               }"
             >
               <template #cameras>
-                <SettingsCamerasCard v-model="formState.cameras" :disabled="saving" />
+                <SettingsCamerasCard
+                  v-model="formState.cameras"
+                  :disabled="saving"
+                  @calibrate="openCalibration"
+                />
               </template>
 
               <template #counting>
                 <SettingsCountingCard
-                  v-model:gemini-mode="formState.geminiMode"
                   v-model:gemini-api-key="formState.geminiApiKey"
                   v-model:clear-gemini-api-key="formState.clearGeminiApiKey"
+                  v-model:counting="formState.counting"
                   :has-gemini-api-key="serverSettings.hasGeminiApiKey"
                   :disabled="saving"
                 />
               </template>
             </UTabs>
           </UForm>
+
+          <SettingsDoorwayCalibrationModal
+            v-model:open="calibrationOpen"
+            :camera-id="calibratingCamera?.id ?? ''"
+            :camera-label="calibratingCamera?.label ?? ''"
+            :persisted="Boolean(calibratingCamera?.persisted)"
+            :initial-geometry="calibratingCamera?.doorGeometry ?? null"
+            :initial-reference-image="calibratingCamera?.referenceImage ?? null"
+            @apply="handleCalibrationApplied"
+          />
         </template>
       </div>
     </template>
