@@ -1,6 +1,6 @@
 # Store Entrance Counter
 
-Store Entrance Counter counts people visible in an uploaded image or a sampled CCTV frame. It runs on Nuxt 4 with Better Auth, PostgreSQL, and an FFmpeg worker for live RTSP cameras. The browser handles account sign-up and sign-in. Administrators use the API for live previews and counting controls.
+Store Entrance Counter counts people visible in an uploaded image or a sampled CCTV frame. It runs on Nuxt 4 with Better Auth, PostgreSQL, and an FFmpeg worker for live RTSP cameras. The browser handles sign-in; public sign-up is disabled. Administrators use the API for live previews and counting controls.
 
 ## Local setup
 
@@ -8,12 +8,13 @@ Install Bun and Docker Compose. Install FFmpeg on the Nuxt host for live cameras
 
 1. Copy `.env.example` to `.env` for a new checkout. Generate a separate persistent value for each secret with `openssl rand -hex 32`.
 
-   | Variable                          | Purpose                                                         |
-   | --------------------------------- | --------------------------------------------------------------- |
-   | `NUXT_BETTER_AUTH_SECRET`         | Better Auth session secret                                      |
-   | `NUXT_PUBLIC_SITE_URL`            | The exact browser origin, such as `http://localhost:3000`       |
-   | `NUXT_APP_SECRET`                 | Key source for stored camera credentials and the Gemini API key |
-   | `DATABASE_DRIVER`, `DATABASE_URL` | NuxtHub database connection                                     |
+   | Variable                                                     | Purpose                                                                                            |
+   | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+   | `NUXT_BETTER_AUTH_SECRET`                                    | Better Auth session secret                                                                         |
+   | `NUXT_PUBLIC_SITE_URL`                                       | The exact browser origin, such as `http://localhost:3000`                                          |
+   | `NUXT_APP_SECRET`                                            | Key source for stored camera credentials and the Gemini API key                                    |
+   | `DATABASE_DRIVER`, `DATABASE_URL`                            | NuxtHub database connection                                                                        |
+   | `NUXT_ADMIN_EMAIL`, `NUXT_ADMIN_PASSWORD`, `NUXT_ADMIN_NAME` | Default administrator bootstrap on startup when no admin exists (remove password after first boot) |
 
 2. Install dependencies and start the app.
 
@@ -25,7 +26,7 @@ Install Bun and Docker Compose. Install FFmpeg on the Nuxt host for live cameras
 
    Compose publishes PostgreSQL on port `5432`. For Docker-free development, set `DATABASE_DRIVER=pglite`, remove `DATABASE_URL`, and skip the Compose command. Nuxt applies migrations at development startup.
 
-3. Open `/auth` and create an account. The dashboard requires sign-in. A database operator can grant an existing account access to the counting and CCTV APIs by updating its role. Sign in again after the update.
+3. Set `NUXT_ADMIN_EMAIL`, `NUXT_ADMIN_PASSWORD`, and optionally `NUXT_ADMIN_NAME` in `.env` before the first boot. When no administrator exists, the server creates the default admin at startup and logs a confirmation; remove `NUXT_ADMIN_PASSWORD` afterward and open `/auth` to sign in. A database operator can still promote an existing user directly in PostgreSQL if needed:
 
    ```sql
    UPDATE "user" SET role = 'admin' WHERE email = 'operator@example.com';

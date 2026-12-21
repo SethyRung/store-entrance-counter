@@ -36,6 +36,11 @@ export default defineNuxtConfig({
 
   runtimeConfig: {
     appSecret: "",
+    admin: {
+      email: "",
+      password: "",
+      name: "Administrator",
+    },
   },
 
   auth: {
