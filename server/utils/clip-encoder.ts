@@ -329,11 +329,11 @@ function buildPhaseDrawtextFilters(overlapSec: number): string {
   const parts: string[] = [];
   if (overlapSec > 0) {
     parts.push(
-      `drawtext=text='CONTEXT':enable='lt(t,${overlapSec})':x=10:y=10:fontsize=16:fontcolor=yellow:box=1:boxcolor=black@0.65:boxborderw=4`,
+      `drawtext=text='CONTEXT':enable='lt(t,${overlapSec})':x=w-tw-10:y=10:fontsize=16:fontcolor=yellow:box=1:boxcolor=black@0.65:boxborderw=4`,
     );
   }
   parts.push(
-    `drawtext=text='COUNT':enable='gte(t,${overlapSec})':x=10:y=10:fontsize=16:fontcolor=lime:box=1:boxcolor=black@0.65:boxborderw=4`,
+    `drawtext=text='COUNT':enable='gte(t,${overlapSec})':x=w-tw-10:y=10:fontsize=16:fontcolor=lime:box=1:boxcolor=black@0.65:boxborderw=4`,
   );
   return parts.join(",");
 }
