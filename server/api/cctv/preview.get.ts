@@ -33,7 +33,7 @@ export default defineEventHandler(async (event) => {
     "X-Accel-Buffering": "no",
   });
   response.flushHeaders();
-  await pipeline(Readable.from(camera.preview(connection.signal)), response, {
+  await pipeline(Readable.from(camera.preview(connection.signal), { highWaterMark: 2 }), response, {
     signal: connection.signal,
   }).catch((error) => {
     if (!connection.signal.aborted) throw error;

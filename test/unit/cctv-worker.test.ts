@@ -194,3 +194,44 @@ it("wakes an idle camera for snapshots, keeps it warm briefly, and times out cle
     source.close();
   }
 });
+
+it("pushes consecutive MJPEG preview frames immediately without polling delay", async () => {
+  vi.useFakeTimers();
+  const camera = new CctvCamera(async function* (signal) {
+    yield Buffer.from("frame-a");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    if (signal.aborted) return;
+    yield Buffer.from("frame-b");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    if (signal.aborted) return;
+    yield Buffer.from("frame-c");
+    await once(signal, "abort");
+  });
+
+  const viewing = new AbortController();
+  const stream = camera.preview(viewing.signal);
+  try {
+    const first = await stream.next();
+    expect(String(first.value).split("\r\n").at(-2)).toBe("frame-a");
+
+    const secondPromise = stream.next();
+    await vi.advanceTimersByTimeAsync(30);
+    expect(
+      String((await secondPromise).value)
+        .split("\r\n")
+        .at(-2),
+    ).toBe("frame-b");
+
+    const thirdPromise = stream.next();
+    await vi.advanceTimersByTimeAsync(30);
+    expect(
+      String((await thirdPromise).value)
+        .split("\r\n")
+        .at(-2),
+    ).toBe("frame-c");
+  } finally {
+    viewing.abort();
+    await stream.return(undefined);
+    camera.close();
+  }
+});
