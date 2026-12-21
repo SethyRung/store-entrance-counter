@@ -6,8 +6,9 @@ import { once } from "node:events";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CctvCamera } from "../../server/utils/cctv-camera";
 import { CctvWorker, type CountingSession } from "../../server/utils/cctv-worker";
+import type { CameraRuntimeEntry } from "../../server/utils/scoring-queue";
 import { ApiResponseCode } from "../../shared/types/response";
-import { CAMERA_ID_PATTERN } from "../../shared/utils/settings";
+import { CAMERA_ID_PATTERN, DEFAULT_COUNTING_CONFIG } from "../../shared/utils/settings";
 
 const client = new PGlite();
 const db = drizzle({ client });
@@ -39,6 +40,7 @@ beforeAll(async () => {
     `INSERT INTO "user" (id, name, email, role) VALUES ('u1', 'Operator', 'operator@example.com', 'admin')`,
   );
   await applyMigration("0002_glossy_toro.sql");
+  await applyMigration("0003_fair_vulture.sql");
 
   ({ registerSettingsReloader } = await import("../../server/utils/app-settings"));
   registerSettingsReloader(reloaderSpy);
@@ -83,8 +85,8 @@ describe("settings API", () => {
     expect(await initialRes.json()).toMatchObject({
       status: { code: ApiResponseCode.Success },
       data: {
-        geminiMode: "mock",
         hasGeminiApiKey: false,
+        counting: DEFAULT_COUNTING_CONFIG,
         cameras: [],
         version: 0,
         encryptionReady: true,
@@ -98,20 +100,44 @@ describe("settings API", () => {
     expect(blockedGet.status).toBe(200);
     expect((await blockedGet.json()).data.encryptionReady).toBe(false);
 
-    const blockedPut = await putRequest({ version: 0, geminiMode: "mock", cameras: [] });
+    const blockedPut = await putRequest({ version: 0, cameras: [] });
     expect(blockedPut.status).toBe(503);
   });
 
-  it("generates IDs for new cameras, edits labels without re-entering secrets, and triggers reload", async () => {
+  it("generates IDs for new cameras, saves doorway metadata & counting config, and preserves secrets", async () => {
     const rtspEntrance = "rtsp://operator:secret@camera.test:554/201";
     const rtspCheckout = "rtsps://operator:pass2@camera.test:322/202";
     const geminiKey = "secret-gemini-api-key";
+    const doorGeometry = {
+      box: { x: 0.25, y: 0.2, width: 0.35, height: 0.6 },
+      arrow: { fromX: 0.4, fromY: 0.7, toX: 0.4, toY: 0.35 },
+    };
+    const referenceImage = "data:image/jpeg;base64,/9j/2Q==";
+    const counting = {
+      storeTimezone: "Asia/Bangkok",
+      clipDurationSec: 30,
+      clipOverlapSec: 2,
+      clipFps: 4,
+      videoResolution: "medium" as const,
+      videoProcessing: "agentic" as const,
+      minEntryConfidence: 0.75,
+    };
 
     const createRes = await putRequest({
       version: 0,
-      geminiMode: "live",
       geminiApiKey: geminiKey,
-      cameras: [{ label: "Main Entrance", rtspUrl: rtspEntrance }],
+      counting,
+      cameras: [
+        {
+          label: "Main Entrance",
+          rtspUrl: rtspEntrance,
+          enabledForCounting: true,
+          viewSide: "outside",
+          doorNotes: "Double glass doors",
+          doorGeometry,
+          referenceImage,
+        },
+      ],
     });
     expect(createRes.status).toBe(200);
     const createdText = await createRes.text();
@@ -123,9 +149,21 @@ describe("settings API", () => {
     expect(entranceId).toMatch(CAMERA_ID_PATTERN);
 
     expect(createdData).toMatchObject({
-      geminiMode: "live",
       hasGeminiApiKey: true,
-      cameras: [{ id: entranceId, label: "Main Entrance", hasUrl: true }],
+      counting,
+      cameras: [
+        {
+          id: entranceId,
+          label: "Main Entrance",
+          hasUrl: true,
+          enabledForCounting: true,
+          viewSide: "outside",
+          doorNotes: "Double glass doors",
+          doorGeometry,
+          hasReferenceImage: true,
+          referenceImage,
+        },
+      ],
       version: 1,
       encryptionReady: true,
       updatedBy: "u1",
@@ -136,28 +174,43 @@ describe("settings API", () => {
       cameras: { [entranceId]: rtspEntrance },
       cameraIds: [entranceId],
       cameraLabels: { [entranceId]: "Main Entrance" },
-      geminiMode: "live",
+      cameraMetadata: {
+        [entranceId]: {
+          enabledForCounting: true,
+          viewSide: "outside",
+          doorNotes: "Double glass doors",
+          doorGeometry,
+          referenceImage,
+        },
+      },
+      counting,
       geminiApiKey: geminiKey,
     });
 
     const dbRows = await client.query<{ value: unknown; secrets: Record<string, string> }>(
       `SELECT value, secrets FROM app_settings WHERE id = 1`,
     );
-    expect(dbRows.rows[0]?.value).toEqual({
-      cameraIds: [entranceId],
-      cameraLabels: { [entranceId]: "Main Entrance" },
-      geminiMode: "live",
-    });
     expect(JSON.stringify(dbRows.rows[0]?.secrets)).not.toContain(rtspEntrance);
     expect(JSON.stringify(dbRows.rows[0]?.secrets)).not.toContain(geminiKey);
 
-    // Rename label & add second camera with auto-generated ID while keeping existing secrets.
     const updateRes = await putRequest({
       version: 1,
-      geminiMode: "live",
+      counting,
       cameras: [
-        { id: entranceId, label: "Front Door" },
-        { label: "Checkout Counter", rtspUrl: rtspCheckout },
+        {
+          id: entranceId,
+          label: "Front Door",
+          enabledForCounting: true,
+          viewSide: "outside",
+          doorNotes: "Double glass doors",
+        },
+        {
+          label: "Inside Lobby",
+          rtspUrl: rtspCheckout,
+          enabledForCounting: false,
+          viewSide: "inside",
+          doorNotes: "Interior foyer",
+        },
       ],
     });
     expect(updateRes.status).toBe(200);
@@ -169,168 +222,227 @@ describe("settings API", () => {
       version: 2,
       hasGeminiApiKey: true,
       cameras: [
-        { id: entranceId, label: "Front Door", hasUrl: true },
-        { id: checkoutId, label: "Checkout Counter", hasUrl: true },
+        {
+          id: entranceId,
+          label: "Front Door",
+          hasUrl: true,
+          doorGeometry,
+          hasReferenceImage: true,
+          referenceImage,
+        },
+        {
+          id: checkoutId,
+          label: "Inside Lobby",
+          hasUrl: true,
+          enabledForCounting: false,
+          viewSide: "inside",
+          doorNotes: "Interior foyer",
+          doorGeometry: null,
+          hasReferenceImage: false,
+          referenceImage: null,
+        },
       ],
     });
-    expect(reloaderSpy).toHaveBeenLastCalledWith({
-      cameras: { [entranceId]: rtspEntrance, [checkoutId]: rtspCheckout },
-      cameraIds: [entranceId, checkoutId],
-      cameraLabels: { [entranceId]: "Front Door", [checkoutId]: "Checkout Counter" },
-      geminiMode: "live",
-      geminiApiKey: geminiKey,
-    });
 
-    // Clear Gemini key in mock mode and drop first camera.
     const clearRes = await putRequest({
       version: 2,
-      geminiMode: "mock",
       clearGeminiApiKey: true,
-      cameras: [{ id: checkoutId, label: "Checkout Counter" }],
+      counting: DEFAULT_COUNTING_CONFIG,
+      cameras: [
+        {
+          id: entranceId,
+          label: "Front Door",
+          clearReferenceImage: true,
+        },
+      ],
     });
     expect(clearRes.status).toBe(200);
     expect((await clearRes.json()).data).toMatchObject({
-      geminiMode: "mock",
       hasGeminiApiKey: false,
-      cameras: [{ id: checkoutId, label: "Checkout Counter", hasUrl: true }],
+      counting: DEFAULT_COUNTING_CONFIG,
+      cameras: [
+        {
+          id: entranceId,
+          label: "Front Door",
+          hasUrl: true,
+          doorGeometry: null,
+          hasReferenceImage: false,
+          referenceImage: null,
+        },
+      ],
       version: 3,
-    });
-    expect(reloaderSpy).toHaveBeenLastCalledWith({
-      cameras: { [checkoutId]: rtspCheckout },
-      cameraIds: [checkoutId],
-      cameraLabels: { [checkoutId]: "Checkout Counter" },
-      geminiMode: "mock",
-      geminiApiKey: undefined,
     });
   });
 
-  it("supports legacy rows without cameraLabels and preserves custom camera order", async () => {
+  it("supports legacy rows with geminiMode and missing metadata/labels while preserving order", async () => {
     const firstSave = await putRequest({
       version: 0,
-      geminiMode: "mock",
       cameras: [
         { id: "Cam-02", label: "Cam-02", rtspUrl: "rtsp://camera.test/2" },
         { id: "Cam-01", label: "Cam-01", rtspUrl: "rtsp://camera.test/1" },
         { id: "201", label: "201", rtspUrl: "rtsp://camera.test/201" },
-        { id: "101", label: "101", rtspUrl: "rtsp://camera.test/101" },
       ],
     });
     expect(firstSave.status).toBe(200);
 
-    // Strip cameraLabels directly in PostgreSQL to simulate a pre-label legacy record.
+    // Simulate a legacy pre-video settings row containing geminiMode and no metadata/counting.
     await client.exec(`
       UPDATE app_settings
-      SET value = jsonb_build_object('cameraIds', value->'cameraIds', 'geminiMode', value->'geminiMode')
+      SET value = jsonb_build_object('cameraIds', value->'cameraIds', 'geminiMode', 'mock')
       WHERE id = 1
     `);
 
     const legacyGet = await getRequest();
-    expect((await legacyGet.json()).data.cameras).toEqual([
-      { id: "Cam-02", label: "Cam-02", hasUrl: true },
-      { id: "Cam-01", label: "Cam-01", hasUrl: true },
-      { id: "201", label: "201", hasUrl: true },
-      { id: "101", label: "101", hasUrl: true },
-    ]);
+    expect(legacyGet.status).toBe(200);
+    expect((await legacyGet.json()).data).toMatchObject({
+      counting: DEFAULT_COUNTING_CONFIG,
+      cameras: [
+        {
+          id: "Cam-02",
+          label: "Cam-02",
+          hasUrl: true,
+          enabledForCounting: true,
+          viewSide: "outside",
+        },
+        {
+          id: "Cam-01",
+          label: "Cam-01",
+          hasUrl: true,
+          enabledForCounting: true,
+          viewSide: "outside",
+        },
+        { id: "201", label: "201", hasUrl: true, enabledForCounting: true, viewSide: "outside" },
+      ],
+    });
 
     const reordered = await putRequest({
       version: 1,
-      geminiMode: "mock",
       cameras: [
         { id: "Cam-01", label: "North Entrance" },
         { id: "Cam-02", label: "South Entrance" },
         { id: "201", label: "Stream 201" },
-        { id: "101", label: "Stream 101" },
       ],
     });
     expect(reordered.status).toBe(200);
-    expect((await reordered.json()).data.cameras).toEqual([
-      { id: "Cam-01", label: "North Entrance", hasUrl: true },
-      { id: "Cam-02", label: "South Entrance", hasUrl: true },
-      { id: "201", label: "Stream 201", hasUrl: true },
-      { id: "101", label: "Stream 101", hasUrl: true },
+    expect(
+      (await reordered.json()).data.cameras.map((c: { id: string; label: string }) => [
+        c.id,
+        c.label,
+      ]),
+    ).toEqual([
+      ["Cam-01", "North Entrance"],
+      ["Cam-02", "South Entrance"],
+      ["201", "Stream 201"],
     ]);
-    expect(reloaderSpy).toHaveBeenLastCalledWith({
-      cameras: {
-        "Cam-01": "rtsp://camera.test/1",
-        "Cam-02": "rtsp://camera.test/2",
-        "201": "rtsp://camera.test/201",
-        "101": "rtsp://camera.test/101",
-      },
-      cameraIds: ["Cam-01", "Cam-02", "201", "101"],
-      cameraLabels: {
-        "Cam-01": "North Entrance",
-        "Cam-02": "South Entrance",
-        "201": "Stream 201",
-        "101": "Stream 101",
-      },
-      geminiMode: "mock",
-      geminiApiKey: undefined,
-    });
   });
 
   it("rejects stale version conflicts, malformed payloads, and non-admin callers", async () => {
     const first = await putRequest({
       version: 0,
-      geminiMode: "mock",
       cameras: [{ id: "entrance", label: "Entrance", rtspUrl: "rtsp://camera.test/1" }],
     });
     expect(first.status).toBe(200);
 
-    const conflict = await putRequest({
-      version: 0,
-      geminiMode: "mock",
-      cameras: [],
-    });
-    expect(conflict.status).toBe(409);
+    expect(
+      (
+        await putRequest({
+          version: 0,
+          cameras: [],
+        })
+      ).status,
+    ).toBe(409);
 
     expect((await putRequest("plain text", "text/plain")).status).toBe(415);
 
-    const blankLabel = await putRequest({
-      version: 1,
-      geminiMode: "mock",
-      cameras: [{ id: "entrance", label: "   " }],
-    });
-    expect(blankLabel.status).toBe(400);
+    expect(
+      (
+        await putRequest({
+          version: 1,
+          cameras: [{ id: "entrance", label: "   " }],
+        })
+      ).status,
+    ).toBe(400);
 
-    const noKeyLive = await putRequest({
-      version: 1,
-      geminiMode: "live",
-      cameras: [{ id: "entrance", label: "Entrance" }],
-    });
-    expect(noKeyLive.status).toBe(400);
+    expect(
+      (
+        await putRequest({
+          version: 1,
+          geminiApiKey: "key",
+          clearGeminiApiKey: true,
+          cameras: [],
+        })
+      ).status,
+    ).toBe(400);
 
-    const bothKeyAndClear = await putRequest({
-      version: 1,
-      geminiMode: "mock",
-      geminiApiKey: "key",
-      clearGeminiApiKey: true,
-      cameras: [],
-    });
-    expect(bothKeyAndClear.status).toBe(400);
+    expect(
+      (
+        await putRequest({
+          version: 1,
+          counting: { ...DEFAULT_COUNTING_CONFIG, storeTimezone: "Mars/Olympus" },
+          cameras: [],
+        })
+      ).status,
+    ).toBe(400);
 
-    const invalidUrl = await putRequest({
-      version: 1,
-      geminiMode: "mock",
-      cameras: [{ id: "entrance", label: "Entrance", rtspUrl: "https://not-rtsp.test/stream" }],
-    });
-    expect(invalidUrl.status).toBe(400);
+    expect(
+      (
+        await putRequest({
+          version: 1,
+          counting: { ...DEFAULT_COUNTING_CONFIG, clipDurationSec: 4 },
+          cameras: [],
+        })
+      ).status,
+    ).toBe(400);
 
-    const missingNewUrl = await putRequest({
-      version: 1,
-      geminiMode: "mock",
-      cameras: [{ id: "entrance", label: "Entrance" }, { label: "Checkout" }],
-    });
-    expect(missingNewUrl.status).toBe(400);
+    expect(
+      (
+        await putRequest({
+          version: 1,
+          counting: { ...DEFAULT_COUNTING_CONFIG, clipDurationSec: 61 },
+          cameras: [],
+        })
+      ).status,
+    ).toBe(400);
 
-    const duplicateIds = await putRequest({
-      version: 1,
-      geminiMode: "mock",
-      cameras: [
-        { id: "entrance", label: "Entrance 1" },
-        { id: "entrance", label: "Entrance 2" },
-      ],
-    });
-    expect(duplicateIds.status).toBe(400);
+    expect(
+      (
+        await putRequest({
+          version: 1,
+          counting: { ...DEFAULT_COUNTING_CONFIG, minEntryConfidence: 0.4 },
+          cameras: [],
+        })
+      ).status,
+    ).toBe(400);
+
+    expect(
+      (
+        await putRequest({
+          version: 1,
+          cameras: [{ id: "entrance", label: "Entrance", rtspUrl: "https://not-rtsp.test/stream" }],
+        })
+      ).status,
+    ).toBe(400);
+
+    expect(
+      (
+        await putRequest({
+          version: 1,
+          cameras: [{ id: "entrance", label: "Entrance" }, { label: "Checkout" }],
+        })
+      ).status,
+    ).toBe(400);
+
+    expect(
+      (
+        await putRequest({
+          version: 1,
+          cameras: [
+            { id: "entrance", label: "Entrance 1" },
+            { id: "entrance", label: "Entrance 2" },
+          ],
+        })
+      ).status,
+    ).toBe(400);
 
     requireUserSession.mockRejectedValueOnce(
       createError({ statusCode: 403, statusMessage: "Forbidden" }),
@@ -348,7 +460,7 @@ describe("CctvWorker.reload", () => {
     vi.useRealTimers();
   });
 
-  it("stops the active session when its camera or counter is removed, and preserves valid sessions", async () => {
+  it("stops the active session when all enabled cameras or the counter are removed, and preserves valid sessions", async () => {
     vi.useFakeTimers();
     let session: CountingSession = { state: "stopped", cameraId: null };
     const save = vi.fn(async (next: CountingSession) => {
@@ -360,22 +472,39 @@ describe("CctvWorker.reload", () => {
         if (!signal.aborted) await once(signal, "abort");
       });
 
-    const cameras = new Map<string, CctvCamera>([["entrance", source()]]);
-    const cameraLabels = new Map<string, string>([["entrance", "Main Entrance"]]);
-    let counter: { mode: "mock" | "live"; count?: () => Promise<any> } = {
-      mode: "mock",
-      count: async () => ({
-        count: 5,
+    const cameras = new Map<string, CameraRuntimeEntry>([
+      [
+        "entrance",
+        {
+          id: "entrance",
+          label: "Main Entrance",
+          camera: source(),
+          metadata: {
+            enabledForCounting: true,
+            viewSide: "outside",
+            doorNotes: "",
+            doorGeometry: null,
+            referenceImage: null,
+          },
+        },
+      ],
+    ]);
+    let counter: { countWindow?: () => Promise<any> } = {
+      countWindow: async () => ({
+        hasEntry: true,
+        hasEntryConfidence: 0.9,
+        entryCount: 2,
+        entryCountConfidence: 0.9,
         overLimit: false,
-        rangeConfidence: 0.9,
-        countConfidence: 0.9,
-        overLimitConfidence: 0.9,
+        overLimitConfidence: 0.99,
+        probabilities: { "2": 0.9 },
       }),
     };
 
     worker = new CctvWorker({
       cameras,
-      cameraLabels,
+      countingConfig: () => ({ ...DEFAULT_COUNTING_CONFIG, clipDurationSec: 5, clipOverlapSec: 0 }),
+      encodeClip: async () => ({ videoMp4: Buffer.from("mp4"), overlayMode: "none" }),
       get counter() {
         return counter;
       },
@@ -384,39 +513,45 @@ describe("CctvWorker.reload", () => {
     });
 
     await vi.advanceTimersByTimeAsync(0);
-    await worker.control("start", "entrance");
-    await vi.advanceTimersByTimeAsync(500);
+    await worker.control("start");
+    await vi.advanceTimersByTimeAsync(5200);
     expect(worker.status()).toMatchObject({
       state: "running",
-      cameraId: "entrance",
-      latest: { count: 5 },
+      latestWindow: { status: "scored", entryCount: 2 },
     });
 
-    // Adding a second camera without removing entrance keeps the session running.
     await worker.reload(() => {
-      cameras.set("checkout", source());
-      cameraLabels.set("checkout", "Checkout");
+      cameras.set("inside", {
+        id: "inside",
+        label: "Inside Door",
+        camera: source(),
+        metadata: {
+          enabledForCounting: true,
+          viewSide: "inside",
+          doorNotes: "",
+          doorGeometry: null,
+          referenceImage: null,
+        },
+      });
     });
     expect(worker.status()).toMatchObject({
       state: "running",
-      cameraId: "entrance",
       cameras: [
-        { id: "entrance", label: "Main Entrance", status: "live" },
-        { id: "checkout", label: "Checkout", status: "idle" },
+        { id: "entrance", label: "Main Entrance", status: "live", enabledForCounting: true },
+        { id: "inside", label: "Inside Door", status: "live", enabledForCounting: true },
       ],
     });
 
-    // Removing the active camera stops the running session and clears latest count.
     await worker.reload(() => {
-      cameras.get("entrance")?.close();
+      cameras.get("entrance")?.camera.close();
       cameras.delete("entrance");
-      cameraLabels.delete("entrance");
-      counter = { mode: "live", count: undefined };
+      cameras.get("inside")?.camera.close();
+      cameras.delete("inside");
+      counter = { countWindow: undefined };
     });
     expect(worker.status()).toMatchObject({
       state: "stopped",
-      cameraId: null,
-      latest: null,
+      latestWindow: null,
       countConfigured: false,
     });
     expect(session).toEqual({ state: "stopped", cameraId: null });

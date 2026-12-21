@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { createError, getRequestHeader, getValidatedRouterParams, readValidatedBody } from "h3";
 import { z } from "zod";
 import { dailyCustomerCounts } from "../../db/schema";
+import { getActiveCctvWorker } from "../../utils/cctv-worker";
 import { customerEntryDate } from "../../utils/customer-entry-date";
 import { defineAdminApiHandler } from "../../utils/response";
 
@@ -23,8 +24,10 @@ export default defineAdminApiHandler(async (event) => {
     body.parse(input),
   );
 
+  let record: typeof dailyCustomerCounts.$inferSelect | undefined;
+
   if (expectedUpdatedAt === null) {
-    const [record] = await db
+    [record] = await db
       .insert(dailyCustomerCounts)
       .values({ date, entries })
       .onConflictDoNothing({ target: dailyCustomerCounts.date })
@@ -32,11 +35,8 @@ export default defineAdminApiHandler(async (event) => {
     if (!record) {
       throw createError({ statusCode: 409, statusMessage: "Daily entry total already exists." });
     }
-    return record;
-  }
-
-  if (typeof expectedUpdatedAt === "string") {
-    const [record] = await db
+  } else if (typeof expectedUpdatedAt === "string") {
+    [record] = await db
       .update(dailyCustomerCounts)
       .set({
         entries,
@@ -55,19 +55,22 @@ export default defineAdminApiHandler(async (event) => {
         statusMessage: "Daily entry total was modified by another request.",
       });
     }
-    return record;
+  } else {
+    [record] = await db
+      .insert(dailyCustomerCounts)
+      .values({ date, entries })
+      .onConflictDoUpdate({
+        target: dailyCustomerCounts.date,
+        set: {
+          entries,
+          updatedAt: sql`CASE WHEN ${dailyCustomerCounts.entries} IS DISTINCT FROM excluded.entries THEN now() ELSE ${dailyCustomerCounts.updatedAt} END`,
+        },
+      })
+      .returning();
   }
 
-  const [record] = await db
-    .insert(dailyCustomerCounts)
-    .values({ date, entries })
-    .onConflictDoUpdate({
-      target: dailyCustomerCounts.date,
-      set: {
-        entries,
-        updatedAt: sql`CASE WHEN ${dailyCustomerCounts.entries} IS DISTINCT FROM excluded.entries THEN now() ELSE ${dailyCustomerCounts.updatedAt} END`,
-      },
-    })
-    .returning();
+  if (record) {
+    getActiveCctvWorker()?.notifyDailyEntryUpdated(record.date, record.entries);
+  }
   return record;
 });

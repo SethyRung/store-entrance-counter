@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createApp, createError, createRouter, toWebHandler } from "h3";
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { formatStoreDate } from "../../server/utils/customer-entry-date";
 import { ApiResponseCode } from "../../shared/types/response";
 import { isAdminUser } from "../../shared/utils/auth";
 
@@ -12,6 +13,8 @@ const requireUserSession = vi.fn(async () => {});
 vi.mock("hub:db", () => ({ db }));
 
 let handle: ReturnType<typeof toWebHandler>;
+let incrementDailyCustomerEntries: typeof import("../../server/utils/customer-entries").incrementDailyCustomerEntries;
+let getDailyCustomerEntryCount: typeof import("../../server/utils/customer-entries").getDailyCustomerEntryCount;
 
 async function applyMigration(filename: string) {
   const path = new URL(`../../server/db/migrations/postgresql/${filename}`, import.meta.url);
@@ -30,8 +33,11 @@ beforeAll(async () => {
     `INSERT INTO "user" (id, name, email, role) VALUES ('u1', 'Operator', 'operator@example.com', 'admin')`,
   );
   await applyMigration("0002_glossy_toro.sql");
+  await applyMigration("0003_fair_vulture.sql");
   const { default: list } = await import("../../server/api/customer-entries/index.get");
   const { default: put } = await import("../../server/api/customer-entries/[date].put");
+  ({ incrementDailyCustomerEntries, getDailyCustomerEntryCount } =
+    await import("../../server/utils/customer-entries"));
   const router = createRouter()
     .get("/api/customer-entries", list)
     .put("/api/customer-entries/:date", put);
@@ -227,4 +233,24 @@ it("requires administrator access and supports multi-role and ban checks", async
   expect(
     isAdminUser({ role: "admin", banned: true, banExpires: new Date(Date.now() - 60_000) }),
   ).toBe(true);
+});
+
+it("atomically increments daily totals and coexists with manual PUT overrides", async () => {
+  await incrementDailyCustomerEntries("2026-12-20", 3);
+  await incrementDailyCustomerEntries("2026-12-20", 4);
+  expect(await getDailyCustomerEntryCount("2026-12-20")).toBe(7);
+
+  const overrideRes = await save("2026-12-20", 12);
+  expect(overrideRes.status).toBe(200);
+  expect(await getDailyCustomerEntryCount("2026-12-20")).toBe(12);
+
+  await incrementDailyCustomerEntries("2026-12-20", 2);
+  expect(await getDailyCustomerEntryCount("2026-12-20")).toBe(14);
+});
+
+it("computes YYYY-MM-DD in the configured store timezone across midnight boundaries", () => {
+  const utcEvening = new Date("2026-12-20T20:30:00.000Z");
+  expect(formatStoreDate(utcEvening, "UTC")).toBe("2026-12-20");
+  // UTC+7 is already 03:30 on Dec 21.
+  expect(formatStoreDate(utcEvening, "Asia/Bangkok")).toBe("2026-12-21");
 });

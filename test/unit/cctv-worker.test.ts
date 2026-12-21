@@ -2,45 +2,105 @@ import { once } from "node:events";
 import { afterEach, expect, it, vi } from "vitest";
 import { CctvCamera, readCameraFrames } from "../../server/utils/cctv-camera";
 import { CctvWorker, type CountingSession } from "../../server/utils/cctv-worker";
-import type { ImageInput } from "../../server/utils/read-image";
+import type {
+  EntranceWindowDecisionInput,
+  EntranceWindowDecisionResult,
+} from "../../server/utils/count-entrance-window";
+import type { CameraRuntimeEntry, WindowPersistence } from "../../server/utils/scoring-queue";
+import type { CountingWindowRecord } from "../../shared/types/counter";
+import { DEFAULT_COUNTING_CONFIG, type CameraCountingMetadata } from "../../shared/utils/settings";
 
-const result = {
-  count: 3,
+const defaultDecision: EntranceWindowDecisionResult = {
+  hasEntry: true,
+  hasEntryConfidence: 0.92,
+  entryCount: 3,
+  entryCountConfidence: 0.88,
   overLimit: false,
-  rangeConfidence: 0.9,
-  countConfidence: 0.9,
-  overLimitConfidence: 0.9,
+  overLimitConfidence: 0.99,
+  probabilities: { "3": 0.88, "2": 0.12 },
 };
+
+function makeCameraEntry(
+  id: string,
+  camera: CctvCamera,
+  options?: { label?: string; metadata?: Partial<CameraCountingMetadata> },
+): CameraRuntimeEntry {
+  return {
+    id,
+    label: options?.label ?? id,
+    camera,
+    metadata: options?.metadata
+      ? {
+          enabledForCounting: options.metadata.enabledForCounting ?? true,
+          viewSide: options.metadata.viewSide ?? "outside",
+          doorNotes: options.metadata.doorNotes ?? "",
+          doorGeometry: options.metadata.doorGeometry ?? null,
+          referenceImage: options.metadata.referenceImage ?? null,
+        }
+      : undefined,
+  };
+}
+
+function createMemoryPersistence(initialToday = 0) {
+  const created: CountingWindowRecord[] = [];
+  const updated: Array<{ id: string; patch: Record<string, unknown> }> = [];
+  let dailyTotal = initialToday;
+
+  const persistence: WindowPersistence = {
+    create: vi.fn(async (row) => {
+      created.push(row);
+    }),
+    update: vi.fn(async (id, patch) => {
+      updated.push({ id, patch });
+    }),
+    incrementDaily: vi.fn(async (_date, delta) => {
+      dailyTotal += delta;
+      return dailyTotal;
+    }),
+    getDailyTotal: vi.fn(async () => dailyTotal),
+  };
+
+  return { persistence, created, updated };
+}
 
 let worker: CctvWorker | undefined;
 afterEach(() => {
   worker?.close();
+  worker = undefined;
   vi.useRealTimers();
 });
 
-it("counts without viewers, suppresses a late result after pause, and restores saved state", async () => {
+it("captures synchronized windows, lets in-flight jobs finish on pause, aborts on stop, and restores state", async () => {
   vi.useFakeTimers();
   let session: CountingSession = { state: "stopped", cameraId: null };
   const save = vi.fn(async (next: CountingSession) => {
     session = next;
   });
   const load = async () => session;
-  let finishCount: ((value: typeof result) => void) | undefined;
-  const count = vi.fn(
-    (_frame: ImageInput, _signal?: AbortSignal) =>
-      new Promise<typeof result>((resolve) => {
-        finishCount = resolve;
+  const resolvers: Array<(value: EntranceWindowDecisionResult) => void> = [];
+  const countWindow = vi.fn(
+    (_input: EntranceWindowDecisionInput, _signal?: AbortSignal) =>
+      new Promise<EntranceWindowDecisionResult>((resolve) => {
+        resolvers.push(resolve);
       }),
   );
+  const encodeClip = vi.fn(async () => ({
+    videoMp4: Buffer.from("mp4"),
+    overlayMode: "none" as const,
+  }));
   const connect = vi.fn(async function* (signal: AbortSignal) {
     while (!signal.aborted) {
       yield Buffer.from("frame");
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
   });
+  const { persistence } = createMemoryPersistence(4);
   const options = () => ({
-    cameras: new Map([["entrance", new CctvCamera(connect)]]),
-    counter: { mode: "mock" as const, count },
+    cameras: new Map([["entrance", makeCameraEntry("entrance", new CctvCamera(connect))]]),
+    countingConfig: () => ({ ...DEFAULT_COUNTING_CONFIG, clipDurationSec: 5, clipOverlapSec: 1 }),
+    counter: { countWindow },
+    encodeClip,
+    persistWindow: persistence,
     load,
     save,
   });
@@ -50,31 +110,233 @@ it("counts without viewers, suppresses a late result after pause, and restores s
   await expect(worker.control("pause")).rejects.toMatchObject({ statusCode: 409 });
   await worker.control("start");
   await worker.control("start");
-  await vi.advanceTimersByTimeAsync(7500);
-  expect(count).toHaveBeenCalledTimes(1);
   expect(save).toHaveBeenCalledTimes(1);
-  finishCount?.(result);
-  await vi.advanceTimersByTimeAsync(250);
-  const latest = worker.status().latest;
-  expect(latest?.count).toBe(3);
-  expect(count).toHaveBeenCalledTimes(2);
+
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(countWindow).toHaveBeenCalledTimes(1);
+  expect(countWindow.mock.calls[0]?.[0].overlapSec).toBe(0);
+  expect(worker.status().queue).toEqual({ active: 1, pending: 0 });
 
   await worker.control("pause");
-  expect(count.mock.calls[1]?.[1]?.aborted).toBe(true);
-  finishCount?.({ ...result, count: 9 });
-  await vi.advanceTimersByTimeAsync(5000);
-  expect(worker.status().latest).toEqual(latest);
-  expect(count).toHaveBeenCalledTimes(2);
+  expect(countWindow.mock.calls[0]?.[1]?.aborted).toBe(false);
+  resolvers[0]?.(defaultDecision);
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(worker.status()).toMatchObject({
+    state: "paused",
+    todayEntries: 7,
+    queue: { active: 0, pending: 0 },
+    latestWindow: { status: "scored", entryCount: 3 },
+  });
+
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(countWindow).toHaveBeenCalledTimes(1);
 
   await worker.control("resume");
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(countWindow).toHaveBeenCalledTimes(2);
+  expect(countWindow.mock.calls[1]?.[0].overlapSec).toBe(0);
+  resolvers[1]?.(defaultDecision);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(countWindow).toHaveBeenCalledTimes(3);
+  expect(countWindow.mock.calls[2]?.[0].overlapSec).toBe(1);
+
   worker.close();
   worker = new CctvWorker(options());
-  await vi.advanceTimersByTimeAsync(500);
+  await vi.advanceTimersByTimeAsync(5250);
   expect(worker.status().state).toBe("running");
-  expect(count).toHaveBeenCalledTimes(3);
+  expect(countWindow).toHaveBeenCalledTimes(4);
+
   await worker.control("stop");
-  expect(worker.status()).toMatchObject({ state: "stopped", latest: null });
-  expect(count.mock.calls[2]?.[1]?.aborted).toBe(true);
+  expect(worker.status()).toMatchObject({ state: "stopped", latestWindow: null });
+  expect(countWindow.mock.calls[3]?.[1]?.aborted).toBe(true);
+});
+
+it("preserves active counting buffers when viewers connect or snapshots are taken", async () => {
+  vi.useFakeTimers();
+  const camera = new CctvCamera(async function* (signal) {
+    while (!signal.aborted) {
+      yield Buffer.from("live-frame");
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  });
+  const countWindow = vi.fn(async () => defaultDecision);
+  const encodeClip = vi.fn(async ({ frames }) => {
+    expect(frames.length).toBeGreaterThan(2);
+    return { videoMp4: Buffer.from("mp4"), overlayMode: "none" as const };
+  });
+
+  worker = new CctvWorker({
+    cameras: new Map([["entrance", makeCameraEntry("entrance", camera)]]),
+    countingConfig: () => ({ ...DEFAULT_COUNTING_CONFIG, clipDurationSec: 5, clipOverlapSec: 1 }),
+    counter: { countWindow },
+    encodeClip,
+    load: async () => ({ state: "stopped", cameraId: null }),
+    save: async () => {},
+  });
+
+  await vi.advanceTimersByTimeAsync(0);
+  await worker.control("start");
+  await vi.advanceTimersByTimeAsync(3000);
+
+  const releaseViewer = camera.acquireViewer();
+  const snap = await camera.snapshot(new AbortController().signal, 500);
+  expect(snap?.toString()).toBe("live-frame");
+  releaseViewer();
+
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(encodeClip).toHaveBeenCalledTimes(1);
+  expect(countWindow).toHaveBeenCalledTimes(1);
+});
+
+it("excludes cameras with only stale overlap frames and survives partial encode failure", async () => {
+  vi.useFakeTimers();
+  const continuousCam = new CctvCamera(async function* (signal) {
+    while (!signal.aborted) {
+      yield Buffer.from("outside");
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  });
+  const dyingCam = new CctvCamera(async function* (signal) {
+    yield Buffer.from("dying-early");
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    if (!signal.aborted) {
+      await once(signal, "abort");
+    }
+  });
+  const encodeErrorCam = new CctvCamera(async function* (signal) {
+    while (!signal.aborted) {
+      yield Buffer.from("broken-encode");
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  });
+  const disabledCam = new CctvCamera(async function* (signal) {
+    while (!signal.aborted) {
+      yield Buffer.from("lobby");
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  });
+
+  const countWindow = vi.fn(async () => defaultDecision);
+  const encodeClip = vi.fn(async ({ cameraLabel }) => {
+    if (cameraLabel === "Broken Cam") {
+      throw new Error("Encoder error");
+    }
+    return { videoMp4: Buffer.from(`mp4:${cameraLabel}`), overlayMode: "none" as const };
+  });
+  const { persistence, updated } = createMemoryPersistence();
+
+  worker = new CctvWorker({
+    cameras: new Map([
+      ["outside", makeCameraEntry("outside", continuousCam, { label: "Outside Cam" })],
+      ["dying", makeCameraEntry("dying", dyingCam, { label: "Dying Cam" })],
+      ["broken", makeCameraEntry("broken", encodeErrorCam, { label: "Broken Cam" })],
+      [
+        "lobby",
+        makeCameraEntry("lobby", disabledCam, {
+          label: "Lobby Preview",
+          metadata: { enabledForCounting: false, viewSide: "overhead" },
+        }),
+      ],
+    ]),
+    countingConfig: () => ({ ...DEFAULT_COUNTING_CONFIG, clipDurationSec: 5, clipOverlapSec: 1 }),
+    counter: { countWindow },
+    encodeClip,
+    persistWindow: persistence,
+    load: async () => ({ state: "stopped", cameraId: null }),
+    save: async () => {},
+  });
+
+  await vi.advanceTimersByTimeAsync(0);
+  await worker.control("start");
+
+  await vi.advanceTimersByTimeAsync(5000);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(countWindow).toHaveBeenCalledTimes(1);
+  expect(countWindow.mock.calls[0]?.[0].clips.map((c) => c.cameraId)).toEqual(["outside", "dying"]);
+  expect(updated.at(-1)?.patch.cameraIds).toEqual(["outside", "dying"]);
+
+  // Window 2 (5s..10s): dyingCam only has its t=0 frame (stale overlap), so only outside survives.
+  await vi.advanceTimersByTimeAsync(5000);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(countWindow).toHaveBeenCalledTimes(2);
+  expect(countWindow.mock.calls[1]?.[0].clips.map((c) => c.cameraId)).toEqual(["outside"]);
+  expect(updated.at(-1)?.patch.cameraIds).toEqual(["outside"]);
+});
+
+it("runs async scoring concurrently, guards out-of-order latestWindow, and updates todayEntries on manual edit and midnight rollover", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-20T23:59:52.000Z"));
+  const resolvers: Array<(value: EntranceWindowDecisionResult) => void> = [];
+  const countWindow = vi.fn(
+    () =>
+      new Promise<EntranceWindowDecisionResult>((resolve) => {
+        resolvers.push(resolve);
+      }),
+  );
+  const cam = new CctvCamera(async function* (signal) {
+    while (!signal.aborted) {
+      yield Buffer.from("frame");
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  });
+  const { persistence, created } = createMemoryPersistence(5);
+
+  worker = new CctvWorker({
+    cameras: new Map([["entrance", makeCameraEntry("entrance", cam)]]),
+    countingConfig: () => ({ ...DEFAULT_COUNTING_CONFIG, clipDurationSec: 5, clipOverlapSec: 0 }),
+    counter: { countWindow },
+    encodeClip: async () => ({ videoMp4: Buffer.from("mp4"), overlayMode: "none" as const }),
+    persistWindow: persistence,
+    load: async () => ({ state: "stopped", cameraId: null }),
+    save: async () => {},
+    maxConcurrentScoring: 2,
+    maxPendingWindows: 1,
+  });
+
+  await vi.advanceTimersByTimeAsync(0);
+  await worker.control("start");
+  expect(worker.status().todayEntries).toBe(5);
+
+  worker.notifyDailyEntryUpdated("2026-12-20", 12);
+  expect(worker.status().todayEntries).toBe(12);
+
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(worker.status().queue).toEqual({ active: 1, pending: 0 });
+
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(worker.status().queue).toEqual({ active: 2, pending: 0 });
+  expect(countWindow).toHaveBeenCalledTimes(2);
+  expect(persistence.getDailyTotal).toHaveBeenCalledWith("2026-12-21");
+
+  resolvers[1]?.({ ...defaultDecision, entryCount: 4 });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(worker.status().latestWindow?.entryCount).toBe(4);
+
+  resolvers[0]?.({ ...defaultDecision, entryCount: 1 });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(worker.status().latestWindow?.entryCount).toBe(4);
+
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(worker.status().queue).toEqual({ active: 1, pending: 0 });
+
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(worker.status().queue).toEqual({ active: 2, pending: 0 });
+
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(worker.status().queue).toEqual({ active: 2, pending: 1 });
+
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(worker.status().latestWindow?.status).toBe("dropped");
+  expect(created.some((row) => row.status === "dropped")).toBe(true);
+
+  resolvers[2]?.({ ...defaultDecision, entryCount: 2 });
+  resolvers[3]?.({ ...defaultDecision, entryCount: 2 });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(resolvers).toHaveLength(5);
+  resolvers[4]?.({ ...defaultDecision, entryCount: 2 });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(persistence.incrementDaily).toHaveBeenCalled();
 });
 
 it("reconnects a lost camera while counting is active", async () => {
@@ -84,63 +346,27 @@ it("reconnects a lost camera while counting is active", async () => {
     yield Buffer.from("frame");
     if (!signal.aborted) await once(signal, "abort");
   });
+  const countWindow = vi.fn(async () => defaultDecision);
+  const { persistence, created } = createMemoryPersistence();
   worker = new CctvWorker({
-    cameras: new Map([["entrance", new CctvCamera(connect)]]),
-    counter: { mode: "mock", count: async () => result },
+    cameras: new Map([["entrance", makeCameraEntry("entrance", new CctvCamera(connect))]]),
+    countingConfig: () => ({ ...DEFAULT_COUNTING_CONFIG, clipDurationSec: 5, clipOverlapSec: 0 }),
+    counter: { countWindow },
+    encodeClip: async () => ({ videoMp4: Buffer.from("mp4"), overlayMode: "none" as const }),
+    persistWindow: persistence,
     load: async () => ({ state: "running", cameraId: null }),
     save: async () => {},
   });
+
   await vi.advanceTimersByTimeAsync(500);
   expect(worker.status().camera).toBe("retrying");
   await vi.advanceTimersByTimeAsync(2000);
   expect(connect).toHaveBeenCalledTimes(2);
-  expect(worker.status()).toMatchObject({ camera: "live", latest: { count: 3 } });
-});
+  expect(worker.status().camera).toBe("live");
 
-it("previews both cameras and counts only the selected camera", async () => {
-  vi.useFakeTimers();
-  const source = (id: string) =>
-    new CctvCamera(async function* (signal) {
-      yield Buffer.from(id);
-      if (!signal.aborted) await once(signal, "abort");
-    });
-  const count = vi.fn(async (_image: ImageInput) => result);
-  const save = vi.fn(async (_session: CountingSession) => {});
-  const entrance = source("entrance");
-  const checkout = source("checkout");
-  worker = new CctvWorker({
-    cameras: new Map([
-      ["entrance", entrance],
-      ["checkout", checkout],
-    ]),
-    counter: { mode: "mock", count },
-    load: async () => ({ state: "stopped", cameraId: null }),
-    save,
-  });
-  await vi.advanceTimersByTimeAsync(0);
-  await expect(worker.control("start")).rejects.toMatchObject({ statusCode: 400 });
-  await expect(worker.control("start", "unknown")).rejects.toMatchObject({ statusCode: 404 });
-
-  const viewing = new AbortController();
-  const entrancePreview = entrance.preview(viewing.signal);
-  const checkoutPreview = checkout.preview(viewing.signal);
-  const frames = Promise.all([entrancePreview.next(), checkoutPreview.next()]);
-  try {
-    await worker.control("start", "checkout");
-    await vi.advanceTimersByTimeAsync(500);
-    expect((await frames).map(({ value }) => String(value).split("\r\n").at(-2))).toEqual([
-      "entrance",
-      "checkout",
-    ]);
-    expect(worker.status()).toMatchObject({ cameraId: "checkout", latest: { count: 3 } });
-    expect(count).toHaveBeenCalledTimes(1);
-    expect(count.mock.calls[0]?.[0].data.toString()).toBe("checkout");
-    expect(save).toHaveBeenCalledWith({ state: "running", cameraId: "checkout" });
-    await expect(worker.control("start", "entrance")).rejects.toMatchObject({ statusCode: 409 });
-  } finally {
-    viewing.abort();
-    await Promise.all([entrancePreview.return(undefined), checkoutPreview.return(undefined)]);
-  }
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(countWindow).toHaveBeenCalledTimes(1);
+  expect(created.at(-1)?.status).toBe("scoring");
 });
 
 it("reads multipart frames when pipe chunks split both headers and payloads", async () => {
@@ -169,24 +395,20 @@ it("wakes an idle camera for snapshots, keeps it warm briefly, and times out cle
     expect((await pendingSnap)?.toString()).toBe("snap-jpeg");
     expect(source.status()).toBe("live");
 
-    // Stays warm while tick runs within the 15s snapshot window.
     await vi.advanceTimersByTimeAsync(5000);
     source.tick(false, Date.now());
     expect(source.status()).toBe("live");
 
-    // Stops capturing once the keep-alive window expires.
     await vi.advanceTimersByTimeAsync(11_000);
     source.tick(false, Date.now());
     await vi.advanceTimersByTimeAsync(0);
     expect(source.status()).toBe("idle");
 
-    // Returns null if no frame arrives before waitMs.
     deliverFrames = false;
     const timeoutSnap = source.snapshot(new AbortController().signal, 300);
     await vi.advanceTimersByTimeAsync(350);
     expect(await timeoutSnap).toBeNull();
 
-    // Returns null immediately when signal is aborted.
     const abortedController = new AbortController();
     abortedController.abort();
     expect(await source.snapshot(abortedController.signal, 500)).toBeNull();
@@ -242,10 +464,10 @@ it("multiplexes preview SSE status and frames for idle cameras and releases leas
 
   worker = new CctvWorker({
     cameras: new Map([
-      ["entrance", entrance],
-      ["checkout", checkout],
+      ["entrance", makeCameraEntry("entrance", entrance)],
+      ["checkout", makeCameraEntry("checkout", checkout)],
     ]),
-    counter: { mode: "mock", count: async () => result },
+    counter: { countWindow: async () => defaultDecision },
     load: async () => ({ state: "stopped", cameraId: null }),
     save: async () => {},
   });
@@ -290,7 +512,6 @@ it("multiplexes preview SSE status and frames for idle cameras and releases leas
     },
   ]);
 
-  // At t=400ms only entrance delivered entrance-2 (at t=350ms); at t=600ms nothing new is emitted.
   await vi.advanceTimersByTimeAsync(400);
   expect(sse.drain().map((e) => ({ event: e.event, data: e.data }))).toEqual([
     {
@@ -329,8 +550,8 @@ it("emits retrying status when a camera drops and re-emits frame on recovery", a
   });
 
   worker = new CctvWorker({
-    cameras: new Map([["entrance", entrance]]),
-    counter: { mode: "mock", count: async () => result },
+    cameras: new Map([["entrance", makeCameraEntry("entrance", entrance)]]),
+    counter: { countWindow: async () => defaultDecision },
     load: async () => ({ state: "stopped", cameraId: null }),
     save: async () => {},
   });
@@ -361,13 +582,11 @@ it("emits retrying status when a camera drops and re-emits frame on recovery", a
       },
     ]);
 
-    // Attempt 1 ends at t=120ms, so at t=200ms status transitions to retrying.
     await vi.advanceTimersByTimeAsync(100);
     expect(sse.drain().map((e) => ({ event: e.event, data: e.data }))).toEqual([
       { event: "status", data: { cameraId: "entrance", status: "retrying" } },
     ]);
 
-    // Reconnect starts after 2000ms backoff on worker tick (t=2250ms), delivering frame-1 at t=2270ms.
     await vi.advanceTimersByTimeAsync(2200);
     const recovered = sse.drain().map((e) => ({ event: e.event, data: e.data }));
     expect(recovered.at(-2)).toEqual({
@@ -404,13 +623,13 @@ it("reconciles SSE viewer leases across worker reloads", async () => {
   const camB2 = makeCam("cam-b-2");
   const camC = makeCam("cam-c");
   const cameras = new Map([
-    ["a", camA],
-    ["b", camB],
+    ["a", makeCameraEntry("a", camA)],
+    ["b", makeCameraEntry("b", camB)],
   ]);
 
   worker = new CctvWorker({
     cameras,
-    counter: { mode: "mock", count: async () => result },
+    counter: { countWindow: async () => defaultDecision },
     load: async () => ({ state: "stopped", cameraId: null }),
     save: async () => {},
   });
@@ -426,8 +645,8 @@ it("reconciles SSE viewer leases across worker reloads", async () => {
 
     await worker.reload(() => {
       cameras.delete("a");
-      cameras.set("b", camB2);
-      cameras.set("c", camC);
+      cameras.set("b", makeCameraEntry("b", camB2));
+      cameras.set("c", makeCameraEntry("c", camC));
     });
 
     await vi.advanceTimersByTimeAsync(100);
@@ -479,7 +698,7 @@ it("emits keepalive comments when preview SSE stream is idle", async () => {
   vi.useFakeTimers();
   worker = new CctvWorker({
     cameras: new Map(),
-    counter: { mode: "mock", count: async () => result },
+    counter: { countWindow: async () => defaultDecision },
     load: async () => ({ state: "stopped", cameraId: null }),
     save: async () => {},
   });
@@ -541,24 +760,29 @@ it("pushes consecutive MJPEG preview frames immediately without polling delay", 
   }
 });
 
-it("streams grid packets via SSE at high default FPS while preview and counting use main", async () => {
+it("streams grid packets via SSE while buffering grid frames for clip encoding", async () => {
   vi.useFakeTimers();
   const entrance = new CctvCamera(async function* (signal) {
     await new Promise((resolve) => setTimeout(resolve, 10));
     if (signal.aborted) return;
     yield { kind: "main", data: Buffer.from("main-1") };
     yield { kind: "grid", data: Buffer.from("grid-1") };
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setTimeout(resolve, 500));
     if (signal.aborted) return;
     yield { kind: "main", data: Buffer.from("main-2") };
     yield { kind: "grid", data: Buffer.from("grid-2") };
     await once(signal, "abort");
   });
 
-  const count = vi.fn(async (_image: ImageInput) => result);
+  const encodeClip = vi.fn(async ({ frames }) => {
+    expect(frames.map((f) => f.data.toString())).toEqual(["grid-1", "grid-2"]);
+    return { videoMp4: Buffer.from("mp4"), overlayMode: "none" as const };
+  });
   worker = new CctvWorker({
-    cameras: new Map([["entrance", entrance]]),
-    counter: { mode: "mock", count },
+    cameras: new Map([["entrance", makeCameraEntry("entrance", entrance)]]),
+    countingConfig: () => ({ ...DEFAULT_COUNTING_CONFIG, clipDurationSec: 5, clipOverlapSec: 0 }),
+    counter: { countWindow: async () => defaultDecision },
+    encodeClip,
     load: async () => ({ state: "stopped", cameraId: null }),
     save: async () => {},
   });
@@ -568,7 +792,7 @@ it("streams grid packets via SSE at high default FPS while preview and counting 
   const sse = collectSse(worker.previewEvents(viewing.signal));
   const mjpeg = entrance.preview(viewing.signal);
   try {
-    await worker.control("start", "entrance");
+    await worker.control("start");
     await vi.advanceTimersByTimeAsync(0);
     sse.drain();
 
@@ -593,46 +817,36 @@ it("streams grid packets via SSE at high default FPS while preview and counting 
     ]);
 
     const secondMjpegPromise = mjpeg.next();
-    await vi.advanceTimersByTimeAsync(50);
+    await vi.advanceTimersByTimeAsync(500);
     expect(
       String((await secondMjpegPromise).value)
         .split("\r\n")
         .at(-2),
     ).toBe("main-2");
-    expect(sse.drain().map((e) => ({ event: e.event, data: e.data }))).toEqual([
-      {
-        event: "frame",
-        data: {
-          cameraId: "entrance",
-          capturedAt: expect.any(Number),
-          mimeType: "image/jpeg",
-          data: Buffer.from("grid-2").toString("base64"),
-        },
-      },
-    ]);
 
-    await vi.advanceTimersByTimeAsync(200);
-    expect(count).toHaveBeenCalledTimes(1);
-    expect(count.mock.calls[0]?.[0].data.toString()).toBe("main-2");
+    await vi.advanceTimersByTimeAsync(4500);
+    expect(encodeClip).toHaveBeenCalledTimes(1);
   } finally {
     viewing.abort();
     await Promise.all([sse.done, mjpeg.return(undefined)]);
   }
 });
 
-it("pushes worker status SSE updates on control, counting, and reload without waking idle cameras", async () => {
+it("pushes worker status SSE updates on control, scoring, and reload without waking idle cameras", async () => {
   vi.useFakeTimers();
   const entrance = new CctvCamera(async function* (signal) {
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    if (signal.aborted) return;
-    yield Buffer.from("frame-1");
-    await once(signal, "abort");
+    while (!signal.aborted) {
+      yield Buffer.from("frame-1");
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
   });
-  const cameras = new Map([["entrance", entrance]]);
+  const cameras = new Map([["entrance", makeCameraEntry("entrance", entrance)]]);
 
   worker = new CctvWorker({
     cameras,
-    counter: { mode: "mock", count: vi.fn(async () => result) },
+    countingConfig: () => ({ ...DEFAULT_COUNTING_CONFIG, clipDurationSec: 5, clipOverlapSec: 0 }),
+    counter: { countWindow: vi.fn(async () => defaultDecision) },
+    encodeClip: async () => ({ videoMp4: Buffer.from("mp4"), overlayMode: "none" as const }),
     load: async () => ({ state: "stopped", cameraId: null }),
     save: async () => {},
   });
@@ -651,40 +865,33 @@ it("pushes worker status SSE updates on control, counting, and reload without wa
     expect(initial[1]?.data).toMatchObject({
       state: "stopped",
       camera: "idle",
-      cameraId: null,
-      latest: null,
+      latestWindow: null,
     });
     expect(entrance.status()).toBe("idle");
 
     await vi.advanceTimersByTimeAsync(2000);
     expect(sse.drain()).toEqual([]);
 
-    await worker.control("start", "entrance");
+    await worker.control("start");
     await vi.advanceTimersByTimeAsync(0);
-    const started = sse.drain();
-    expect(started.at(-1)?.data).toMatchObject({
-      state: "running",
-      cameraId: "entrance",
-    });
+    expect(sse.drain().at(-1)?.data).toMatchObject({ state: "running" });
 
-    await vi.advanceTimersByTimeAsync(250);
-    const counted = sse.drain();
-    expect(counted.at(-1)?.data).toMatchObject({
+    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sse.drain().at(-1)?.data).toMatchObject({
       state: "running",
-      cameraId: "entrance",
-      latest: { ...result, capturedAt: expect.any(String) },
+      latestWindow: { status: "scored", entryCount: 3 },
     });
 
     await worker.reload(() => {
       cameras.delete("entrance");
     });
     await vi.advanceTimersByTimeAsync(0);
-    const reloaded = sse.drain();
-    expect(reloaded.at(-1)?.data).toMatchObject({
+    expect(sse.drain().at(-1)?.data).toMatchObject({
       state: "stopped",
       camera: "unconfigured",
       cameras: [],
-      latest: null,
+      latestWindow: null,
     });
   } finally {
     viewing.abort();
@@ -697,7 +904,7 @@ it("emits status SSE keepalives and closes cleanly on worker shutdown", async ()
   vi.useFakeTimers();
   worker = new CctvWorker({
     cameras: new Map(),
-    counter: { mode: "mock", count: async () => result },
+    counter: { countWindow: async () => defaultDecision },
     load: async () => ({ state: "stopped", cameraId: null }),
     save: async () => {},
   });

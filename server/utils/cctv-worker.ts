@@ -1,13 +1,28 @@
+import { randomUUID } from "node:crypto";
 import { createError } from "h3";
 import type {
   CctvCameraStatus,
+  CctvOverallCameraStatus,
   CctvPreviewFrameEvent,
   CctvPreviewStatusEvent,
+  CctvStatus,
   CountingAction,
+  CountingConfigSummary,
+  CountingWindowRecord,
 } from "../../shared/types/counter";
+import { DEFAULT_COUNTING_CONFIG } from "../../shared/utils/settings";
 import type { cctvSession } from "../db/schema";
-import type { CctvCamera, CctvFrame } from "./cctv-camera";
-import type { PeopleCounter } from "./count-people";
+import type { CctvFrame } from "./cctv-camera";
+import { encodeAnnotatedClip } from "./clip-encoder";
+import type { EntranceWindowCounter } from "./count-entrance-window";
+import { formatStoreDate } from "./customer-entry-date";
+import {
+  createWindowRecord,
+  WindowScoringQueue,
+  type CameraRuntimeEntry,
+  type CapturedCameraFrames,
+  type WindowPersistence,
+} from "./scoring-queue";
 
 function defaultGridIntervalMs(cameraCount: number) {
   if (cameraCount <= 4) return 50;
@@ -32,13 +47,26 @@ function waitForInterval(ms: number, signal: AbortSignal) {
 
 export type CountingSession = Pick<typeof cctvSession.$inferSelect, "state" | "cameraId">;
 
-type Count = Awaited<ReturnType<NonNullable<PeopleCounter["count"]>>>;
+let activeCctvWorker: CctvWorker | undefined;
+
+export function registerActiveCctvWorker(instance?: CctvWorker) {
+  activeCctvWorker = instance;
+}
+
+export function getActiveCctvWorker(): CctvWorker | undefined {
+  return activeCctvWorker;
+}
+
 type WorkerOptions = {
-  cameras: ReadonlyMap<string, CctvCamera>;
-  cameraLabels?: ReadonlyMap<string, string>;
-  counter: PeopleCounter;
+  cameras: ReadonlyMap<string, CameraRuntimeEntry>;
+  countingConfig?: () => CountingConfigSummary;
+  counter: EntranceWindowCounter;
+  encodeClip?: typeof encodeAnnotatedClip;
+  persistWindow?: WindowPersistence;
   load: () => Promise<CountingSession>;
   save: (session: CountingSession) => Promise<void>;
+  maxConcurrentScoring?: number;
+  maxPendingWindows?: number;
 };
 
 export class CctvWorker {
@@ -46,21 +74,101 @@ export class CctvWorker {
   #restoreAt = 0;
   #closed = false;
   #closeController = new AbortController();
-  #analysis?: AbortController;
-  #sampleAt = 0;
-  #latest: (Count & { capturedAt: string }) | null = null;
+  #runAbort?: AbortController;
+  #countingStartedAt = 0;
+  #nextWindowAt = 0;
+  #latestWindow: CountingWindowRecord | null = null;
+  #todayStoreDate = "";
+  #todayEntries: number | null = null;
   #countError = false;
+  #queue: WindowScoringQueue;
   #commands = Promise.resolve();
   #statusWaiters = new Set<() => void>();
   #timer = setInterval(() => this.#tick(), 250);
 
   constructor(private readonly options: WorkerOptions) {
+    this.#queue = new WindowScoringQueue({
+      maxConcurrent: options.maxConcurrentScoring ?? 2,
+      maxPending: options.maxPendingWindows ?? 10,
+      encodeClip: options.encodeClip ?? encodeAnnotatedClip,
+      getCounter: () => this.options.counter,
+      persistWindow: options.persistWindow,
+      onWindowSettled: (record, hasError) => {
+        if (this.#session?.state === "stopped" || this.#closed) return;
+        this.#setLatestWindow(record);
+        this.#countError = hasError;
+        this.#notifyStatus();
+      },
+      onTodayIncremented: (storeDate, total) => {
+        const currentStoreDate = formatStoreDate(new Date(), this.#getConfig().storeTimezone);
+        if (storeDate === currentStoreDate && !this.#closed) {
+          this.#todayStoreDate = currentStoreDate;
+          this.#todayEntries = total;
+          this.#notifyStatus();
+        }
+      },
+      onQueueChange: () => {
+        this.#notifyStatus();
+      },
+    });
     this.#timer.unref();
     this.#tick();
   }
 
   get #defaultCameraId() {
     return this.options.cameras.size === 1 ? this.options.cameras.keys().next().value : undefined;
+  }
+
+  #getConfig(): CountingConfigSummary {
+    return this.options.countingConfig?.() ?? { ...DEFAULT_COUNTING_CONFIG };
+  }
+
+  #enabledEntries(): CameraRuntimeEntry[] {
+    const entries: CameraRuntimeEntry[] = [];
+    for (const entry of this.options.cameras.values()) {
+      if (entry.metadata?.enabledForCounting ?? true) {
+        entries.push(entry);
+      }
+    }
+    return entries;
+  }
+
+  #overallCameraStatus(enabledEntries: readonly CameraRuntimeEntry[]): CctvOverallCameraStatus {
+    if (!this.options.cameras.size) return "unconfigured";
+    const inspect =
+      enabledEntries.length > 0 ? enabledEntries : Array.from(this.options.cameras.values());
+    const statuses = inspect.map((entry) => entry.camera.status());
+    if (statuses.includes("live")) return "live";
+    if (statuses.includes("retrying")) return "retrying";
+    if (statuses.includes("connecting")) return "connecting";
+    return "idle";
+  }
+
+  #setLatestWindow(record: CountingWindowRecord) {
+    if (
+      !this.#latestWindow ||
+      Date.parse(record.windowEnd) >= Date.parse(this.#latestWindow.windowEnd)
+    ) {
+      this.#latestWindow = record;
+    }
+  }
+
+  #resetActiveRun(clearLatest: boolean) {
+    this.#queue.clearPending();
+    this.#runAbort?.abort();
+    this.#runAbort = undefined;
+    this.#countingStartedAt = 0;
+    this.#nextWindowAt = 0;
+    this.#countError = false;
+    if (clearLatest) {
+      this.#latestWindow = null;
+    }
+  }
+
+  #startWindowSchedule(now: number, cfg: CountingConfigSummary) {
+    this.#runAbort ??= new AbortController();
+    this.#countingStartedAt = now;
+    this.#nextWindowAt = now + cfg.clipDurationSec * 1000;
   }
 
   getCamera(cameraId = this.#defaultCameraId) {
@@ -70,33 +178,47 @@ export class CctvWorker {
     if (!cameraId) {
       throw createError({ statusCode: 400, statusMessage: "Specify a camera ID." });
     }
-    const camera = this.options.cameras.get(cameraId);
-    if (!camera) throw createError({ statusCode: 404, statusMessage: "Unknown camera." });
-    return camera;
+    const entry = this.options.cameras.get(cameraId);
+    if (!entry) throw createError({ statusCode: 404, statusMessage: "Unknown camera." });
+    return entry.camera;
   }
 
-  status() {
-    const cameraId = this.#session?.cameraId ?? null;
-    const previewId = cameraId ?? this.#defaultCameraId;
-    const camera = previewId ? this.options.cameras.get(previewId)?.status() : undefined;
+  notifyDailyEntryUpdated(date: string, entries: number) {
+    if (this.#closed) return;
+    const currentStoreDate = formatStoreDate(new Date(), this.#getConfig().storeTimezone);
+    if (date === currentStoreDate) {
+      this.#todayStoreDate = currentStoreDate;
+      this.#todayEntries = entries;
+      this.#notifyStatus();
+    }
+  }
 
+  status(): CctvStatus {
+    const enabledEntries = this.#enabledEntries();
     return {
       state: this.#session?.state ?? null,
-      camera: camera ?? (this.options.cameras.size ? "idle" : "unconfigured"),
-      cameraId,
-      cameras: Array.from(this.options.cameras, ([id, source]) => ({
-        id,
-        label: this.options.cameraLabels?.get(id) ?? id,
-        status: source.status(),
+      camera: this.#overallCameraStatus(enabledEntries),
+      cameras: Array.from(this.options.cameras.values(), (entry) => ({
+        id: entry.id,
+        label: entry.label,
+        status: entry.camera.status(),
+        enabledForCounting: entry.metadata?.enabledForCounting ?? true,
+        viewSide: entry.metadata?.viewSide ?? "outside",
+        calibrated: Boolean(entry.metadata?.doorGeometry && entry.metadata?.referenceImage),
       })),
-      countMode: this.options.counter.mode,
-      countConfigured: Boolean(this.options.counter.count),
-      latest: this.#latest,
+      countConfigured: Boolean(this.options.counter.countWindow),
+      config: this.#getConfig(),
+      queue: {
+        active: this.#queue.activeCount,
+        pending: this.#queue.pendingCount,
+      },
+      latestWindow: this.#latestWindow,
+      todayEntries: this.#todayEntries,
       countError: this.#countError,
     };
   }
 
-  control(action: CountingAction, requestedCameraId?: string) {
+  control(action: CountingAction) {
     const command = this.#commands.then(async () => {
       const session = this.#session;
       if (!session || this.#closed) {
@@ -110,32 +232,46 @@ export class CctvWorker {
       } as const;
       const previous = { start: "stopped", resume: "paused", pause: "running" } as const;
       const state = next[action];
-      const cameraId =
-        action === "start"
-          ? (requestedCameraId ?? session.cameraId ?? this.#defaultCameraId ?? null)
-          : session.cameraId;
-      if (state === session.state && cameraId === session.cameraId) return this.status();
+      if (state === session.state) return this.status();
       if (action !== "stop" && session.state !== previous[action]) {
         throw createError({ statusCode: 409, statusMessage: "Invalid counting state transition." });
       }
+
       if (state === "running") {
-        this.getCamera(cameraId ?? undefined);
-        if (!this.options.counter.count) {
-          throw createError({ statusCode: 503, statusMessage: "Counting is not configured." });
+        if (!this.#enabledEntries().length) {
+          throw createError({
+            statusCode: 503,
+            statusMessage: "No entrance cameras are enabled for counting.",
+          });
+        }
+        if (!this.options.counter.countWindow) {
+          throw createError({
+            statusCode: 503,
+            statusMessage: "Gemini API key is not configured.",
+          });
         }
       }
 
-      const updated = { state, cameraId: state === "stopped" ? null : cameraId };
+      const updated: CountingSession = { state, cameraId: null };
       try {
         await this.options.save(updated);
       } catch {
         throw createError({ statusCode: 503, statusMessage: "Could not save counting state." });
       }
+
       this.#session = updated;
-      this.#countError = false;
-      this.#sampleAt = 0;
-      if (state !== "running") this.#analysis?.abort();
-      if (state === "stopped") this.#latest = null;
+      if (state === "running") {
+        const cfg = this.#getConfig();
+        this.#startWindowSchedule(Date.now(), cfg);
+        this.#countError = false;
+        void this.#refreshTodayTotal();
+      } else if (state === "paused") {
+        this.#countingStartedAt = 0;
+        this.#nextWindowAt = 0;
+      } else {
+        this.#resetActiveRun(true);
+      }
+
       this.#tick();
       this.#notifyStatus();
       return this.status();
@@ -149,10 +285,11 @@ export class CctvWorker {
 
   close() {
     this.#closed = true;
+    this.#queue.close();
+    this.#runAbort?.abort();
     this.#closeController.abort();
     clearInterval(this.#timer);
-    for (const camera of this.options.cameras.values()) camera.close();
-    this.#analysis?.abort();
+    for (const entry of this.options.cameras.values()) entry.camera.close();
     this.#notifyStatus();
   }
 
@@ -215,23 +352,23 @@ export class CctvWorker {
     const stop = AbortSignal.any([signal, this.#closeController.signal]);
     if (stop.aborted || this.#closed) return;
 
-    const leases = new Map<string, { camera: CctvCamera; release: () => void }>();
+    const leases = new Map<string, { entry: CameraRuntimeEntry; release: () => void }>();
     const lastFrames = new Map<string, CctvFrame>();
     const lastStatuses = new Map<string, CctvCameraStatus>();
     let lastSentAt = Date.now();
 
     const syncLeases = () => {
       for (const [id, lease] of leases) {
-        if (this.options.cameras.get(id) !== lease.camera) {
+        if (this.options.cameras.get(id)?.camera !== lease.entry.camera) {
           lease.release();
           leases.delete(id);
           lastFrames.delete(id);
           lastStatuses.delete(id);
         }
       }
-      for (const [id, camera] of this.options.cameras) {
+      for (const [id, entry] of this.options.cameras) {
         if (!leases.has(id)) {
-          leases.set(id, { camera, release: camera.acquireViewer() });
+          leases.set(id, { entry, release: entry.camera.acquireViewer() });
         }
       }
     };
@@ -243,10 +380,10 @@ export class CctvWorker {
         syncLeases();
         let emitted = false;
 
-        for (const [id, { camera }] of leases) {
+        for (const [id, { entry }] of leases) {
           if (stop.aborted || this.#closed) return;
-          const status = camera.status();
-          const frame = camera.gridFrame ?? camera.frame;
+          const status = entry.camera.status();
+          const frame = entry.camera.gridFrame ?? entry.camera.frame;
 
           if (status !== lastStatuses.get(id)) {
             lastStatuses.set(id, status);
@@ -296,20 +433,20 @@ export class CctvWorker {
     const task = this.#commands.then(async () => {
       apply();
       if (this.#session && !this.#closed) {
-        const invalidCamera =
-          !this.#session.cameraId || !this.options.cameras.has(this.#session.cameraId);
-        const missingCounter = !this.options.counter.count;
-        if (this.#session.state !== "stopped" && (invalidCamera || missingCounter)) {
+        const missingCameras = this.#enabledEntries().length === 0;
+        const missingCounter = !this.options.counter.countWindow;
+        if (this.#session.state !== "stopped" && (missingCameras || missingCounter)) {
           const stopped: CountingSession = { state: "stopped", cameraId: null };
           this.#session = stopped;
-          this.#latest = null;
+          this.#resetActiveRun(true);
           await this.options.save(stopped).catch(() => {});
+        } else if (this.#session.state === "running") {
+          this.#startWindowSchedule(Date.now(), this.#getConfig());
         }
       }
-      this.#analysis?.abort();
       this.#countError = false;
-      this.#sampleAt = 0;
       this.#tick();
+      await this.#refreshTodayTotal();
       this.#notifyStatus();
       return this.status();
     });
@@ -320,6 +457,18 @@ export class CctvWorker {
     return task;
   }
 
+  async #refreshTodayTotal(targetStoreDate?: string) {
+    if (!this.options.persistWindow || this.#closed) return;
+    const storeDate =
+      targetStoreDate ?? formatStoreDate(new Date(), this.#getConfig().storeTimezone);
+    this.#todayStoreDate = storeDate;
+    const total = await this.options.persistWindow.getDailyTotal(storeDate).catch(() => null);
+    if (total !== null && !this.#closed) {
+      this.#todayEntries = total;
+      this.#notifyStatus();
+    }
+  }
+
   #tick() {
     if (this.#closed) return;
     const now = Date.now();
@@ -328,12 +477,13 @@ export class CctvWorker {
       void this.options.load().then(
         (session) => {
           this.#session = {
-            ...session,
-            cameraId:
-              session.state === "stopped"
-                ? null
-                : (session.cameraId ?? this.#defaultCameraId ?? null),
+            state: session.state,
+            cameraId: null,
           };
+          if (session.state === "running") {
+            this.#startWindowSchedule(Date.now(), this.#getConfig());
+          }
+          void this.#refreshTodayTotal();
           this.#tick();
           this.#notifyStatus();
         },
@@ -343,38 +493,113 @@ export class CctvWorker {
       );
     }
 
-    const shouldCount = this.#session?.state === "running" && this.options.counter.count;
-    const cameraId = this.#session?.cameraId;
-    for (const [id, camera] of this.options.cameras)
-      camera.tick(Boolean(shouldCount) && id === cameraId, now);
-
-    const frame = cameraId ? this.options.cameras.get(cameraId)?.frame : undefined;
-    if (
-      shouldCount &&
-      !this.#analysis &&
-      now >= this.#sampleAt &&
-      frame &&
-      now - frame.capturedAt <= 2000
-    ) {
-      this.#analysis = new AbortController();
-      this.#sampleAt = now + 5000;
-      const signal = this.#analysis.signal;
-      void shouldCount({ data: frame.data, mimeType: "image/jpeg" }, signal)
-        .then((count) => {
-          if (signal.aborted) return;
-          this.#latest = { ...count, capturedAt: new Date(frame.capturedAt).toISOString() };
-          this.#countError = false;
-          this.#notifyStatus();
-        })
-        .catch(() => {
-          if (!signal.aborted) {
-            this.#countError = true;
-            this.#notifyStatus();
-          }
-        })
-        .finally(() => {
-          this.#analysis = undefined;
-        });
+    const cfg = this.#getConfig();
+    const currentStoreDate = formatStoreDate(new Date(now), cfg.storeTimezone);
+    if (this.#todayStoreDate && currentStoreDate !== this.#todayStoreDate) {
+      void this.#refreshTodayTotal(currentStoreDate);
     }
+
+    const enabledEntries = this.#enabledEntries();
+    const enabledSet = new Set(enabledEntries.map((entry) => entry.id));
+    const shouldCount =
+      this.#session?.state === "running" &&
+      Boolean(this.options.counter.countWindow) &&
+      enabledEntries.length > 0;
+    const bufferConfig = {
+      fps: cfg.clipFps,
+      retentionMs: (cfg.clipDurationSec + cfg.clipOverlapSec + 4) * 1000,
+    };
+
+    for (const [id, entry] of this.options.cameras) {
+      entry.camera.tick(shouldCount && enabledSet.has(id), now, bufferConfig);
+    }
+
+    if (shouldCount && this.#nextWindowAt > 0 && now >= this.#nextWindowAt) {
+      this.#captureAndEnqueueWindow(now, cfg, enabledEntries);
+    }
+  }
+
+  #captureAndEnqueueWindow(
+    now: number,
+    cfg: CountingConfigSummary,
+    enabledEntries: readonly CameraRuntimeEntry[],
+  ) {
+    const windowEnd = now;
+    const windowStart = now - cfg.clipDurationSec * 1000;
+    const captureFrom = Math.max(
+      this.#countingStartedAt || windowStart,
+      windowStart - cfg.clipOverlapSec * 1000,
+    );
+    const effectiveOverlapSec = Math.max(
+      0,
+      Number(((windowStart - captureFrom) / 1000).toFixed(3)),
+    );
+    this.#nextWindowAt = now + cfg.clipDurationSec * 1000;
+
+    const captured: CapturedCameraFrames[] = [];
+    for (const entry of enabledEntries) {
+      const frames = entry.camera.getBufferedFrames(captureFrom, windowEnd);
+      if (frames.length === 0 || !frames.some((frame) => frame.capturedAt >= windowStart)) {
+        continue;
+      }
+      captured.push({ entry, frames });
+    }
+
+    const storeDate = formatStoreDate(new Date(windowEnd), cfg.storeTimezone);
+    const windowStartIso = new Date(windowStart).toISOString();
+    const windowEndIso = new Date(windowEnd).toISOString();
+    const nowIso = new Date(now).toISOString();
+
+    if (captured.length === 0) {
+      const skipped = createWindowRecord({
+        id: randomUUID(),
+        storeDate,
+        windowStart: windowStartIso,
+        windowEnd: windowEndIso,
+        overlapSec: effectiveOverlapSec,
+        cameraIds: [],
+        status: "skipped",
+        errorMessage: "No live camera frames captured for window.",
+        createdAt: nowIso,
+        completedAt: nowIso,
+      });
+      this.#setLatestWindow(skipped);
+      void this.options.persistWindow?.create(skipped).catch(() => {});
+      this.#notifyStatus();
+      return;
+    }
+
+    if (this.#queue.isFull) {
+      const dropped = createWindowRecord({
+        id: randomUUID(),
+        storeDate,
+        windowStart: windowStartIso,
+        windowEnd: windowEndIso,
+        overlapSec: effectiveOverlapSec,
+        cameraIds: captured.map((item) => item.entry.id),
+        status: "dropped",
+        errorMessage: "Scoring queue full; window dropped.",
+        createdAt: nowIso,
+        completedAt: nowIso,
+      });
+      this.#setLatestWindow(dropped);
+      void this.options.persistWindow?.create(dropped).catch(() => {});
+      this.#notifyStatus();
+      return;
+    }
+
+    this.#runAbort ??= new AbortController();
+    this.#queue.enqueue({
+      id: randomUUID(),
+      storeDate,
+      windowStartIso,
+      windowEndIso,
+      captureFromMs: captureFrom,
+      windowEndMs: windowEnd,
+      overlapSec: effectiveOverlapSec,
+      config: cfg,
+      captured,
+      signal: this.#runAbort.signal,
+    });
   }
 }
