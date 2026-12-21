@@ -1,5 +1,16 @@
 import { sql } from "drizzle-orm";
-import { check, date, integer, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  check,
+  date,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+} from "drizzle-orm/pg-core";
 
 export const cctvSession = pgTable("cctv_session", {
   id: integer().primaryKey(),
@@ -24,4 +35,32 @@ export const dailyCustomerCounts = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [check("daily_customer_counts_nonnegative", sql`${table.entries} >= 0`)],
+);
+
+export const countingWindows = pgTable(
+  "counting_windows",
+  {
+    id: text("id").primaryKey(),
+    storeDate: date("store_date", { mode: "string" }).notNull(),
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+    windowEnd: timestamp("window_end", { withTimezone: true }).notNull(),
+    overlapSec: doublePrecision("overlap_sec").notNull(),
+    cameraIds: jsonb("camera_ids").$type<string[]>().notNull(),
+    status: text("status", {
+      enum: ["scoring", "scored", "skipped", "dropped", "error"],
+    }).notNull(),
+    hasEntry: boolean("has_entry"),
+    hasEntryConfidence: doublePrecision("has_entry_confidence"),
+    entryCount: integer("entry_count"),
+    entryCountConfidence: doublePrecision("entry_count_confidence"),
+    overLimit: boolean("over_limit"),
+    overLimitConfidence: doublePrecision("over_limit_confidence"),
+    probabilities: jsonb("probabilities").$type<Record<string, number> | null>(),
+    errorMessage: text("error_message"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("counting_windows_store_date_window_start_idx").on(table.storeDate, table.windowStart),
+  ],
 );

@@ -2,8 +2,15 @@ import { randomUUID } from "node:crypto";
 import { db } from "hub:db";
 import { and, eq } from "drizzle-orm";
 import { createError } from "h3";
-import type { AdminSettingsResponse, SettingsUpdateInput } from "../../shared/utils/settings";
-import { rtspUrlSchema } from "../../shared/utils/settings";
+import type { CountingConfigSummary } from "../../shared/types/counter";
+import {
+  DEFAULT_COUNTING_CONFIG,
+  normalizeCameraMetadata,
+  rtspUrlSchema,
+  type AdminSettingsResponse,
+  type CameraCountingMetadata,
+  type SettingsUpdateInput,
+} from "../../shared/utils/settings";
 import { appSettings } from "../db/schema";
 import { settingsEncryptionKey } from "./cctv-secrets";
 import { protectSettings, revealSettings, storedSettingsSchema } from "./settings-data";
@@ -12,7 +19,8 @@ export interface RuntimeAppSettings {
   cameras: Record<string, string>;
   cameraIds?: string[];
   cameraLabels?: Record<string, string>;
-  geminiMode: "mock" | "live";
+  cameraMetadata: Record<string, CameraCountingMetadata>;
+  counting: CountingConfigSummary;
   geminiApiKey?: string;
 }
 
@@ -38,7 +46,15 @@ export function trySettingsEncryptionKey() {
 
 export async function loadAppSettings(): Promise<RuntimeAppSettings> {
   const [row] = await db.select().from(appSettings).where(eq(appSettings.id, 1));
-  if (!row) return { cameras: {}, cameraIds: [], cameraLabels: {}, geminiMode: "mock" };
+  if (!row) {
+    return {
+      cameras: {},
+      cameraIds: [],
+      cameraLabels: {},
+      cameraMetadata: {},
+      counting: { ...DEFAULT_COUNTING_CONFIG },
+    };
+  }
 
   try {
     const revealed = revealSettings(row, settingsEncryptionKey(getAppSecret()));
@@ -58,8 +74,8 @@ function formatAdminSettings(
 ): AdminSettingsResponse {
   if (!row) {
     return {
-      geminiMode: "mock",
       hasGeminiApiKey: false,
+      counting: { ...DEFAULT_COUNTING_CONFIG },
       cameras: [],
       version: 0,
       encryptionReady,
@@ -77,14 +93,24 @@ function formatAdminSettings(
   }
 
   const labels = parsed.data.cameraLabels ?? {};
+  const metadataMap = parsed.data.cameraMetadata ?? {};
   return {
-    geminiMode: parsed.data.geminiMode,
     hasGeminiApiKey: Boolean(row.secrets["gemini:api-key"]),
-    cameras: parsed.data.cameraIds.map((id) => ({
-      id,
-      label: labels[id] ?? id,
-      hasUrl: Boolean(row.secrets[id]),
-    })),
+    counting: parsed.data.counting ?? { ...DEFAULT_COUNTING_CONFIG },
+    cameras: parsed.data.cameraIds.map((id) => {
+      const meta = normalizeCameraMetadata(metadataMap[id]);
+      return {
+        id,
+        label: labels[id] ?? id,
+        hasUrl: Boolean(row.secrets[id]),
+        enabledForCounting: meta.enabledForCounting,
+        viewSide: meta.viewSide,
+        doorNotes: meta.doorNotes,
+        doorGeometry: meta.doorGeometry,
+        hasReferenceImage: Boolean(meta.referenceImage),
+        referenceImage: meta.referenceImage,
+      };
+    }),
     version: row.version,
     encryptionReady,
     updatedAt: row.updatedAt.toISOString(),
@@ -119,7 +145,11 @@ export async function saveAdminSettings(
     });
   }
 
-  let existing: RuntimeAppSettings = { cameras: {}, geminiMode: "mock" };
+  let existing: RuntimeAppSettings = {
+    cameras: {},
+    cameraMetadata: {},
+    counting: { ...DEFAULT_COUNTING_CONFIG },
+  };
   if (existingRow) {
     try {
       existing = revealSettings(existingRow, key);
@@ -135,13 +165,6 @@ export async function saveAdminSettings(
     ? undefined
     : input.geminiApiKey || existing.geminiApiKey;
 
-  if (input.geminiMode === "live" && !nextGeminiApiKey) {
-    throw createError({
-      statusCode: 400,
-      statusMessage: "Enter a Gemini API key before switching to live mode.",
-    });
-  }
-
   const usedIds = new Set(
     input.cameras.map((cam) => cam.id).filter((id): id is string => Boolean(id)),
   );
@@ -156,6 +179,7 @@ export async function saveAdminSettings(
 
   const cameraIds: string[] = [];
   const cameraLabels: Record<string, string> = {};
+  const cameraMetadata: Record<string, CameraCountingMetadata> = {};
   const mergedCameras: Record<string, string> = {};
 
   for (const cam of input.cameras) {
@@ -180,18 +204,42 @@ export async function saveAdminSettings(
         statusMessage: `Enter an RTSP URL for new camera "${cam.label}".`,
       });
     }
+
+    const prevMeta = existing.cameraMetadata[id];
+    const nextReferenceImage = cam.clearReferenceImage
+      ? null
+      : cam.referenceImage !== undefined
+        ? cam.referenceImage
+        : (prevMeta?.referenceImage ?? null);
+    const nextDoorGeometry =
+      cam.clearReferenceImage && cam.doorGeometry === undefined
+        ? null
+        : cam.doorGeometry !== undefined
+          ? cam.doorGeometry
+          : (prevMeta?.doorGeometry ?? null);
+
+    cameraMetadata[id] = {
+      enabledForCounting: cam.enabledForCounting,
+      viewSide: cam.viewSide,
+      doorNotes: cam.doorNotes,
+      doorGeometry: nextDoorGeometry,
+      referenceImage: nextReferenceImage,
+    };
   }
 
   const nextRuntimeSettings: RuntimeAppSettings = {
     cameras: mergedCameras,
     cameraIds,
     cameraLabels,
-    geminiMode: input.geminiMode,
+    cameraMetadata,
+    counting: input.counting,
     geminiApiKey: nextGeminiApiKey,
   };
   const protectedRecord = protectSettings(nextRuntimeSettings, key, {
     cameraOrder: cameraIds,
     cameraLabels,
+    cameraMetadata,
+    counting: input.counting,
   });
 
   const [saved] =

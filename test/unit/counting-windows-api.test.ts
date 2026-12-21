@@ -1,0 +1,154 @@
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { createApp, createError, createRouter, toWebHandler } from "h3";
+import { readFile } from "node:fs/promises";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { countingWindows } from "../../server/db/schema";
+import { ApiResponseCode } from "../../shared/types/response";
+
+const client = new PGlite();
+const db = drizzle({ client });
+const requireUserSession = vi.fn(async () => ({ user: { id: "u1", role: "admin" } }));
+vi.mock("hub:db", () => ({ db }));
+
+let handle: ReturnType<typeof toWebHandler>;
+
+async function applyMigration(filename: string) {
+  const path = new URL(`../../server/db/migrations/postgresql/${filename}`, import.meta.url);
+  const content = await readFile(path, "utf8");
+  for (const statement of content.split("--> statement-breakpoint")) {
+    if (statement.trim()) await client.exec(statement);
+  }
+}
+
+beforeAll(async () => {
+  vi.stubGlobal("ApiResponseCode", ApiResponseCode);
+  vi.stubGlobal("requireUserSession", requireUserSession);
+  await applyMigration("0000_better-auth.sql");
+  await applyMigration("0001_brainy_steve_rogers.sql");
+  await applyMigration("0002_glossy_toro.sql");
+  await applyMigration("0003_fair_vulture.sql");
+  const { default: listWindows } = await import("../../server/api/counting-windows/index.get");
+  const router = createRouter().get("/api/counting-windows", listWindows);
+  handle = toWebHandler(createApp().use(router));
+});
+
+beforeEach(async () => {
+  requireUserSession.mockReset();
+  requireUserSession.mockResolvedValue({ user: { id: "u1", role: "admin" } });
+  await client.exec(`DELETE FROM counting_windows`);
+});
+
+afterAll(async () => {
+  vi.unstubAllGlobals();
+  await client.close();
+});
+
+function request(query = "") {
+  return handle(new Request(`http://localhost/api/counting-windows${query}`));
+}
+
+it("lists counting windows in reverse chronological order with inclusive date filtering and pagination", async () => {
+  await db.insert(countingWindows).values([
+    {
+      id: "w1",
+      storeDate: "2026-12-19",
+      windowStart: new Date("2026-12-19T10:00:00.000Z"),
+      windowEnd: new Date("2026-12-19T10:00:08.000Z"),
+      overlapSec: 1.5,
+      cameraIds: ["cam_1"],
+      status: "scored",
+      hasEntry: true,
+      hasEntryConfidence: 0.9,
+      entryCount: 2,
+      entryCountConfidence: 0.85,
+      overLimit: false,
+      overLimitConfidence: 0.99,
+      probabilities: { "2": 0.85 },
+      errorMessage: null,
+      createdAt: new Date("2026-12-19T10:00:08.000Z"),
+      completedAt: new Date("2026-12-19T10:00:10.000Z"),
+    },
+    {
+      id: "w2",
+      storeDate: "2026-12-20",
+      windowStart: new Date("2026-12-20T11:00:00.000Z"),
+      windowEnd: new Date("2026-12-20T11:00:08.000Z"),
+      overlapSec: 1.5,
+      cameraIds: ["cam_1", "cam_2"],
+      status: "scored",
+      hasEntry: false,
+      hasEntryConfidence: 0.97,
+      entryCount: 0,
+      entryCountConfidence: 0.96,
+      overLimit: false,
+      overLimitConfidence: 0.99,
+      probabilities: { "0": 0.96 },
+      errorMessage: null,
+      createdAt: new Date("2026-12-20T11:00:08.000Z"),
+      completedAt: new Date("2026-12-20T11:00:09.500Z"),
+    },
+    {
+      id: "w3",
+      storeDate: "2026-12-21",
+      windowStart: new Date("2026-12-21T09:00:00.000Z"),
+      windowEnd: new Date("2026-12-21T09:00:08.000Z"),
+      overlapSec: 1.5,
+      cameraIds: [],
+      status: "skipped",
+      hasEntry: null,
+      hasEntryConfidence: null,
+      entryCount: null,
+      entryCountConfidence: null,
+      overLimit: null,
+      overLimitConfidence: null,
+      probabilities: null,
+      errorMessage: "No live camera frames captured for window.",
+      createdAt: new Date("2026-12-21T09:00:08.000Z"),
+      completedAt: new Date("2026-12-21T09:00:08.000Z"),
+    },
+  ]);
+
+  const allRes = await request();
+  expect(allRes.status).toBe(200);
+  const allData = (await allRes.json()).data;
+  expect(allData.total).toBe(3);
+  expect(allData.hasMore).toBe(false);
+  expect(allData.items.map((w: { id: string }) => w.id)).toEqual(["w3", "w2", "w1"]);
+
+  const rangedRes = await request("?from=2026-12-20&to=2026-12-20");
+  expect(rangedRes.status).toBe(200);
+  expect((await rangedRes.json()).data).toMatchObject({
+    total: 1,
+    hasMore: false,
+    items: [
+      {
+        id: "w2",
+        storeDate: "2026-12-20",
+        cameraIds: ["cam_1", "cam_2"],
+        status: "scored",
+        entryCount: 0,
+      },
+    ],
+  });
+
+  const page1 = (await (await request("?limit=2&offset=0")).json()).data;
+  expect(page1.total).toBe(3);
+  expect(page1.hasMore).toBe(true);
+  expect(page1.items.map((w: { id: string }) => w.id)).toEqual(["w3", "w2"]);
+
+  const page2 = (await (await request("?limit=2&offset=2")).json()).data;
+  expect(page2.total).toBe(3);
+  expect(page2.hasMore).toBe(false);
+  expect(page2.items.map((w: { id: string }) => w.id)).toEqual(["w1"]);
+});
+
+it("validates query parameters and enforces admin access", async () => {
+  expect((await request("?from=2026-12-21&to=2026-12-20")).status).toBe(400);
+  expect((await request("?limit=0")).status).toBe(400);
+  expect((await request("?offset=-1")).status).toBe(400);
+  expect((await request("?extra=1")).status).toBe(400);
+
+  requireUserSession.mockRejectedValueOnce(createError({ statusCode: 403 }));
+  expect((await request()).status).toBe(403);
+});

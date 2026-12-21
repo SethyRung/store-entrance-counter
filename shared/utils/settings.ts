@@ -1,7 +1,22 @@
 import { z } from "zod";
+import type { CameraViewSide, CountingConfigSummary, DoorwayGeometry } from "../types/counter";
 
 export const CAMERA_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
 export const MAX_CAMERAS = 16;
+export const MAX_REFERENCE_IMAGE_CHARS = 350_000;
+export const MAX_ENTRANCE_WINDOW_COUNT = 30;
+export const MIN_CLIP_DURATION_SEC = 5;
+export const MAX_CLIP_DURATION_SEC = 60;
+
+export const DEFAULT_COUNTING_CONFIG: CountingConfigSummary = {
+  storeTimezone: "UTC",
+  clipDurationSec: 30,
+  clipOverlapSec: 1.5,
+  clipFps: 3,
+  videoResolution: "low",
+  videoProcessing: "auto",
+  minEntryConfidence: 0.7,
+};
 
 export const cameraIdSchema = z
   .string()
@@ -22,18 +37,140 @@ export const rtspUrlSchema = z
     "Enter a valid rtsp:// or rtsps:// URL.",
   );
 
-export const geminiModeSchema = z.enum(["mock", "live"]);
-export type GeminiMode = z.infer<typeof geminiModeSchema>;
+export const cameraViewSideSchema = z.enum(["outside", "inside", "overhead"]);
+export const videoResolutionSchema = z.enum(["low", "medium"]);
+export const videoProcessingSchema = z.enum(["static", "agentic", "auto"]);
+
+export function isValidTimeZone(timeZone: string): boolean {
+  if (!timeZone.trim()) return false;
+  try {
+    new Intl.DateTimeFormat(undefined, { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const storeTimezoneSchema = z
+  .string()
+  .trim()
+  .min(1, "Enter a store timezone.")
+  .max(100, "Timezone name is too long.")
+  .refine(isValidTimeZone, "Enter a valid IANA timezone (e.g. Asia/Bangkok or UTC).");
+
+const unitCoordinate = z.number().min(0).max(1);
+
+export const doorwayGeometrySchema = z.strictObject({
+  box: z
+    .strictObject({
+      x: unitCoordinate,
+      y: unitCoordinate,
+      width: z.number().gt(0).max(1),
+      height: z.number().gt(0).max(1),
+    })
+    .refine(
+      (box) => box.x + box.width <= 1.001 && box.y + box.height <= 1.001,
+      "Doorway box must fit within the frame.",
+    ),
+  arrow: z.strictObject({
+    fromX: unitCoordinate,
+    fromY: unitCoordinate,
+    toX: unitCoordinate,
+    toY: unitCoordinate,
+  }),
+});
+
+export const referenceImageSchema = z
+  .string()
+  .max(MAX_REFERENCE_IMAGE_CHARS, "Reference snapshot is too large.")
+  .regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/, "Reference snapshot must be a JPEG data URL.")
+  .nullable()
+  .optional();
+
+export const countingConfigSchema = z
+  .strictObject({
+    storeTimezone: storeTimezoneSchema,
+    clipDurationSec: z
+      .number()
+      .int("Clip duration must be a whole number.")
+      .min(MIN_CLIP_DURATION_SEC)
+      .max(MAX_CLIP_DURATION_SEC),
+    clipOverlapSec: z.number().min(0).max(5),
+    clipFps: z.number().int("Clip FPS must be a whole number.").min(2).max(5),
+    videoResolution: videoResolutionSchema,
+    videoProcessing: videoProcessingSchema,
+    minEntryConfidence: z
+      .number()
+      .min(0.5)
+      .max(0.99)
+      .default(DEFAULT_COUNTING_CONFIG.minEntryConfidence),
+  })
+  .refine((cfg) => cfg.clipOverlapSec < cfg.clipDurationSec, {
+    message: "Overlap duration must be shorter than clip duration.",
+    path: ["clipOverlapSec"],
+  });
+
+export interface CameraCountingMetadata {
+  enabledForCounting: boolean;
+  viewSide: CameraViewSide;
+  doorNotes: string;
+  doorGeometry: DoorwayGeometry | null;
+  referenceImage: string | null;
+}
+
+export const storedCameraMetadataSchema = z.object({
+  enabledForCounting: z.boolean().default(true),
+  viewSide: cameraViewSideSchema.default("outside"),
+  doorNotes: z.string().trim().max(300).default(""),
+  doorGeometry: doorwayGeometrySchema.nullable().optional(),
+  referenceImage: referenceImageSchema,
+});
+
+export function defaultCameraMetadata(): CameraCountingMetadata {
+  return {
+    enabledForCounting: true,
+    viewSide: "outside",
+    doorNotes: "",
+    doorGeometry: null,
+    referenceImage: null,
+  };
+}
+
+export function normalizeCameraMetadata(
+  input?: {
+    enabledForCounting?: boolean;
+    viewSide?: CameraViewSide;
+    doorNotes?: string;
+    doorGeometry?: DoorwayGeometry | null;
+    referenceImage?: string | null;
+  } | null,
+): CameraCountingMetadata {
+  const defaults = defaultCameraMetadata();
+  if (!input) return defaults;
+  return {
+    enabledForCounting: input.enabledForCounting ?? defaults.enabledForCounting,
+    viewSide: input.viewSide ?? defaults.viewSide,
+    doorNotes: input.doorNotes ?? defaults.doorNotes,
+    doorGeometry: input.doorGeometry ?? null,
+    referenceImage: input.referenceImage ?? null,
+  };
+}
 
 export interface AdminSettingsCamera {
   id: string;
   label: string;
   hasUrl: boolean;
+  enabledForCounting: boolean;
+  viewSide: CameraViewSide;
+  doorNotes: string;
+  doorGeometry: DoorwayGeometry | null;
+  hasReferenceImage: boolean;
+  referenceImage: string | null;
 }
 
 export interface AdminSettingsResponse {
-  geminiMode: GeminiMode;
   hasGeminiApiKey: boolean;
+  counting: CountingConfigSummary;
   cameras: AdminSettingsCamera[];
   version: number;
   encryptionReady: boolean;
@@ -45,14 +182,20 @@ export const settingsCameraInputSchema = z.strictObject({
   id: cameraIdSchema.optional(),
   label: cameraLabelSchema,
   rtspUrl: z.string().trim().optional(),
+  enabledForCounting: z.boolean().default(true),
+  viewSide: cameraViewSideSchema.default("outside"),
+  doorNotes: z.string().trim().max(300, "Use 300 characters or fewer.").default(""),
+  doorGeometry: doorwayGeometrySchema.nullable().optional(),
+  referenceImage: referenceImageSchema,
+  clearReferenceImage: z.boolean().optional(),
 });
 
 export const settingsUpdateSchema = z
   .strictObject({
     version: z.number().int().min(0),
-    geminiMode: geminiModeSchema,
     geminiApiKey: z.string().trim().optional(),
     clearGeminiApiKey: z.boolean().optional(),
+    counting: countingConfigSchema.default(DEFAULT_COUNTING_CONFIG),
     cameras: z
       .array(settingsCameraInputSchema)
       .max(MAX_CAMERAS, `Configure at most ${MAX_CAMERAS} cameras.`),
@@ -68,6 +211,13 @@ export const settingsUpdateSchema = z
 
     const seen = new Set<string>();
     input.cameras.forEach((camera, index) => {
+      if (camera.clearReferenceImage && camera.referenceImage) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["cameras", index, "referenceImage"],
+          message: "Clear or upload a reference image, not both.",
+        });
+      }
       if (!camera.id) return;
       if (seen.has(camera.id)) {
         ctx.addIssue({
