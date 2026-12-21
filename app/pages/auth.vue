@@ -1,16 +1,7 @@
 <script setup lang="ts">
-import type { TabsItem } from "@nuxt/ui";
-
 definePageMeta({ layout: "empty" });
 
 useHead({ title: "Sign in — Entrance Counter" });
-
-const activeTab = ref("sign_in");
-
-const items: TabsItem[] = [
-  { label: "Sign in", value: "sign_in", slot: "sign_in" as const },
-  { label: "Create account", value: "sign_up", slot: "sign_up" as const },
-];
 </script>
 
 <template>
@@ -32,25 +23,7 @@ const items: TabsItem[] = [
         </div>
       </div>
 
-      <UTabs
-        v-model="activeTab"
-        :items="items"
-        :unmount-on-hide="false"
-        color="primary"
-        class="w-full"
-      >
-        <template #sign_in>
-          <div class="pt-3">
-            <AuthLoginForm />
-          </div>
-        </template>
-
-        <template #sign_up>
-          <div class="pt-3">
-            <AuthSignupForm @success="activeTab = 'sign_in'" />
-          </div>
-        </template>
-      </UTabs>
+      <AuthLoginForm />
     </div>
   </main>
 </template>

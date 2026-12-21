@@ -4,6 +4,7 @@ import { admin } from "better-auth/plugins";
 export default defineServerAuth(() => ({
   emailAndPassword: {
     enabled: true,
+    disableSignUp: true,
     autoSignIn: false,
     customSyntheticUser: ({ coreFields, additionalFields, id }) => ({
       ...coreFields,

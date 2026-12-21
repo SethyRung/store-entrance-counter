@@ -91,8 +91,7 @@ async function onSubmit(event: FormSubmitEvent<SignInInput>) {
     </UForm>
 
     <p class="text-center text-xs text-muted">
-      New accounts require administrator role assignment in PostgreSQL before accessing camera
-      feeds.
+      Public sign-up is disabled. Contact an administrator for access.
     </p>
   </UCard>
 </template>
