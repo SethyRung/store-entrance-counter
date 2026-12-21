@@ -21,29 +21,30 @@
     "fmt:check": "oxfmt --check"
   },
   "dependencies": {
-    "@electric-sql/pglite": "^0.5.17",
-    "@google/genai": "^3.11.1",
+    "@electric-sql/pglite": "^0.6.3",
+    "@google/genai": "^3.12.0",
     "@nuxt/ui": "^4.13.3",
-    "@nuxthub/core": "^0.10.14",
-    "@nuxtjs/better-auth": "0.3.14",
+    "@nuxthub/core": "^0.10.17",
+    "@nuxtjs/better-auth": "0.3.19",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/charts": "^1.5.1",
     "@vueuse/core": "^15.1.0",
     "@vueuse/nuxt": "^15.1.0",
-    "better-auth": "1.7.17",
+    "better-auth": "1.7.31",
     "drizzle-orm": "^0.45.4",
     "nuxt": "^4.7.1",
-    "postgres": "^4.2.0",
+    "postgres": "^4.3.0",
     "tailwindcss": "^4.3.5",
-    "vue": "^3.5.47",
-    "vue-router": "^5.7.5",
+    "vue": "^3.5.48",
+    "vue-router": "^5.7.6",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@iconify-json/lucide": "^1.2.167",
+    "@iconify-json/lucide": "^1.2.168",
+    "@nuxt/devtools": "^4.3.0",
     "@nuxt/test-utils": "^4.5.0",
     "@vue/test-utils": "^2.6.0",
-    "auth": "1.7.17",
+    "auth": "1.7.31",
     "drizzle-kit": "^0.31.11",
     "happy-dom": "^21.0.4",
     "oxfmt": "^0.83.0",
@@ -51,6 +52,6 @@
     "playwright-core": "^1.66.1",
     "typescript": "6.0.3",
     "vitest": "^5.1.2",
-    "vue-tsc": "^3.4.3"
+    "vue-tsc": "^3.4.4"
   }
 }
