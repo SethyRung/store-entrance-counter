@@ -1,9 +1,9 @@
 import { createError } from "h3";
+import type { CountingAction } from "../../shared/types/counter";
 import type { cctvSession } from "../db/schema";
 import type { CctvCamera } from "./cctv-camera";
 import type { PeopleCounter } from "./count-people";
 
-export type CountingAction = "start" | "pause" | "resume" | "stop";
 export type CountingSession = Pick<typeof cctvSession.$inferSelect, "state" | "cameraId">;
 
 type Count = Awaited<ReturnType<NonNullable<PeopleCounter["count"]>>>;

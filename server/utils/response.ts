@@ -7,8 +7,6 @@ import {
 } from "h3";
 import { isAdminUser } from "../../shared/utils/auth";
 
-export { isAdminUser };
-
 export function requireAdminSession(event: H3Event) {
   return requireUserSession(event, { rule: ({ user }) => isAdminUser(user) });
 }

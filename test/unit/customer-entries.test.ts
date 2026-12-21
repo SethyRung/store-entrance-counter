@@ -4,6 +4,7 @@ import { createApp, createError, createRouter, toWebHandler } from "h3";
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { ApiResponseCode } from "../../shared/types/response";
+import { isAdminUser } from "../../shared/utils/auth";
 
 const client = new PGlite();
 const db = drizzle({ client });
@@ -11,7 +12,6 @@ const requireUserSession = vi.fn(async () => {});
 vi.mock("hub:db", () => ({ db }));
 
 let handle: ReturnType<typeof toWebHandler>;
-let isAdminUser: typeof import("../../server/utils/response").isAdminUser;
 
 async function applyMigration(filename: string) {
   const path = new URL(`../../server/db/migrations/postgresql/${filename}`, import.meta.url);
@@ -30,7 +30,6 @@ beforeAll(async () => {
     `INSERT INTO "user" (id, name, email, role) VALUES ('u1', 'Operator', 'operator@example.com', 'admin')`,
   );
   await applyMigration("0002_glossy_toro.sql");
-  ({ isAdminUser } = await import("../../server/utils/response"));
   const { default: list } = await import("../../server/api/customer-entries/index.get");
   const { default: put } = await import("../../server/api/customer-entries/[date].put");
   const router = createRouter()
