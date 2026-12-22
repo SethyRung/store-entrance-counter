@@ -1,22 +1,75 @@
 # Store Entrance Counter
 
-Store Entrance Counter counts people visible in an uploaded image or a sampled CCTV frame. It runs on Nuxt 4 with Better Auth, PostgreSQL, and an FFmpeg worker for live RTSP cameras. The browser handles sign-in; public sign-up is disabled. Administrators use the API for live previews and counting controls.
+Use Store Entrance Counter to count walk-ins through a single store entrance, monitor live cameras, and review or export daily totals. Several cameras can cover the same doorway from different angles.
 
-## Local setup
+## Sign in
 
-Install Bun and Docker Compose. Install FFmpeg on the Nuxt host for live cameras. SVG image uploads require `rsvg-convert` on the server's `PATH`.
+Open the app and sign in with your administrator email and password. Administrator access is required for live monitoring, settings, daily reports, and image analysis. Public sign-up is disabled.
 
-1. Copy `.env.example` to `.env` for a new checkout. Generate a separate persistent value for each secret with `openssl rand -hex 32`.
+## Set up cameras
 
-   | Variable                                                     | Purpose                                                                                            |
-   | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-   | `NUXT_BETTER_AUTH_SECRET`                                    | Better Auth session secret                                                                         |
-   | `NUXT_PUBLIC_SITE_URL`                                       | The exact browser origin, such as `http://localhost:3000`                                          |
-   | `NUXT_APP_SECRET`                                            | Key source for stored camera credentials and the Gemini API key                                    |
-   | `DATABASE_DRIVER`, `DATABASE_URL`                            | NuxtHub database connection                                                                        |
-   | `NUXT_ADMIN_EMAIL`, `NUXT_ADMIN_PASSWORD`, `NUXT_ADMIN_NAME` | Default administrator bootstrap on startup when no admin exists (remove password after first boot) |
+Open **Settings → Cameras**. You can save up to 16 cameras.
 
-2. Install dependencies and start the app.
+### Add cameras from one recorder
+
+1. Open **Global RTSP Setup**. Enter the device IP, RTSP port, username, and password. The default port is **554**.
+2. Choose **Main (01)** for higher video quality or **Sub (02)** for lower bandwidth. Use the stream that shows people crossing the doorway clearly.
+3. Enable **Generate cameras** and enter the first and last channel numbers. Both endpoints are included, so **1** through **4** adds four cameras. This setup is for devices that use paths such as `/Streaming/Channels/101` for channel 1's main stream and `/Streaming/Channels/102` for its sub stream.
+4. Click **Generate Cameras**, review the labels, then click **Save Settings**.
+
+To save the shared connection on its own, turn off **Generate cameras** and click **Apply Defaults**, then **Save Settings**. Open **Global RTSP Setup** again to generate more cameras or choose **Replace saved connection** to update the defaults.
+
+### Add or update one camera
+
+- **Add Camera** at the bottom of the section lets you enter a label and paste a full RTSP URL from your camera or recorder.
+- **Reset to Global** on a camera applies the shared connection. Confirm its channel number, click **Use Global RTSP**, then **Save Settings**. Use this on each camera that should switch to the new defaults after a recorder change.
+- Leave a saved camera's RTSP URL field blank to keep its current connection.
+
+## Calibrate the doorway
+
+Repeat this for each camera that will contribute to the count.
+
+1. Set **Camera angle** to match the view. Enable **Entrance counting** for cameras that show the same physical doorway. Set other cameras to **Preview only**.
+2. Click **Calibrate Doorway** or **Recalibrate**. Use **Refresh Snapshot** for a saved camera or **Upload Frame** with a clear JPEG, PNG, or WebP frame from that camera.
+3. Select **Draw Doorway Box** and mark the threshold people cross. Select **Draw IN Arrow** and drag from outside the doorway toward the store interior.
+4. Click **Apply Calibration**. In **Doorway description (sent to Gemini)**, describe where the doorway appears and which screen direction means entering. For example, “The glass doorway is at the upper right. People enter by moving diagonally down and left onto the café floor.”
+5. Click **Save Settings**. Recalibrate if the camera moves or its view changes.
+
+## Start counting walk-ins
+
+1. In **Settings → Counting & AI**, save a **Gemini API key** and set the **Store timezone**. Daily totals roll over at midnight in that timezone. The default 30-second clip window is a starting point.
+2. Open **Live Monitor**. Select a camera under **Configured Cameras** and check **Camera Preview**. Click **Connect** if the preview is disconnected.
+3. Click **Start** under **Entrance Group Controls**. The app sends synchronized clips, calibration images, and doorway descriptions to Gemini and uses the angles together to count people crossing into the store. Allow one clip window plus processing time for the first result.
+4. Watch **Today's Walk-Ins** for the daily total and **Window Telemetry** for the latest result or scoring error. Use **Pause** to suspend new counting windows, **Resume** to continue, or **Stop** to end the session. Queued windows can still finish after a pause.
+
+## Review or correct daily totals
+
+- Open **Daily Entries** and choose a date range with the presets or **From** and **To**.
+- Review **Scored Clip Windows** to see which cameras contributed and how each window scored.
+- Click **Log Entries** to enter a confirmed total, or edit an existing day. Check the **Store local date** and click **Save Total**. This replaces the total for that day. Future automated counts for the same date are added to it.
+- Click **Export CSV** to download the daily totals in the selected date range.
+
+## Count people in a photo
+
+Open **Analyze**, upload an image up to **8 MiB**, and click **Analyze Image**. This uses the saved Gemini key to count people visible in the image. The result is separate from **Daily Entries**. Supported formats are JPEG, PNG, WebP, HEIC, HEIF, GIF, BMP, TIFF, and SVG.
+
+## Troubleshooting
+
+| What you see                          | What to check                                                                                                                                                                               |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Start** is unavailable              | Save a Gemini API key and enable **Entrance counting** on at least one camera.                                                                                                              |
+| A camera has no preview               | Check the device IP, port, credentials, channel, and stream. The app server needs network access to the recorder. Try **Retry stream** after saving a correction.                           |
+| Calibration tools are unavailable     | Load a fresh snapshot or upload a clean frame from that camera. A saved annotated reference is read-only.                                                                                   |
+| The count misses or repeats crossings | Check that the doorway box covers the threshold, the IN arrow points into the store, and every enabled camera shows the same doorway. Review **Scored Clip Windows** for the affected time. |
+| **Window scoring failed**             | Read the latest error in **Window Telemetry** and check the Gemini key or service response.                                                                                                 |
+
+## Local installation
+
+Install Bun and FFmpeg on the app host. Use Docker Compose for PostgreSQL, or use the built-in PGlite option for local development. SVG uploads also require `rsvg-convert` on the server's `PATH`.
+
+1. Copy `.env.example` to `.env`. Set persistent, separate values for `NUXT_BETTER_AUTH_SECRET` and `NUXT_APP_SECRET` using `openssl rand -hex 32` for each. Set `NUXT_PUBLIC_SITE_URL` to the exact origin you use in the browser, such as `http://localhost:3000`.
+2. Set `NUXT_ADMIN_EMAIL` and `NUXT_ADMIN_PASSWORD` before the first launch. You can also set `NUXT_ADMIN_NAME`. The app creates an administrator at startup when one does not exist.
+3. Install dependencies, start PostgreSQL, and run the app.
 
    ```sh
    bun install --frozen-lockfile
@@ -24,107 +77,11 @@ Install Bun and Docker Compose. Install FFmpeg on the Nuxt host for live cameras
    bun run dev
    ```
 
-   Compose publishes PostgreSQL on port `5432`. For Docker-free development, set `DATABASE_DRIVER=pglite`, remove `DATABASE_URL`, and skip the Compose command. Nuxt applies migrations at development startup.
+   Compose publishes PostgreSQL on port `5432`. For PGlite, set `DATABASE_DRIVER=pglite`, remove `DATABASE_URL`, and skip the Compose command.
 
-3. Set `NUXT_ADMIN_EMAIL`, `NUXT_ADMIN_PASSWORD`, and optionally `NUXT_ADMIN_NAME` in `.env` before the first boot. When no administrator exists, the server creates the default admin at startup and logs a confirmation; remove `NUXT_ADMIN_PASSWORD` afterward and open `/auth` to sign in. A database operator can still promote an existing user directly in PostgreSQL if needed:
+4. Open the app origin and sign in. After the administrator is created, remove `NUXT_ADMIN_PASSWORD` from `.env`. Keep `NUXT_APP_SECRET` across restarts so the app can read saved RTSP credentials and the Gemini key.
 
-   ```sql
-   UPDATE "user" SET role = 'admin' WHERE email = 'operator@example.com';
-   ```
-
-## Cameras and counting setup
-
-The app reads row `1` from PostgreSQL's `app_settings` table. With an empty table, counting is unconfigured until RTSP cameras and a Gemini API key are saved.
-
-Configure RTSP cameras, doorway calibration (angle, doorway box, `IN` arrow, and notes), clip window settings (`storeTimezone`, duration, overlap, FPS, video resolution/processing), and the Gemini API key in `/settings` (or through `/api/settings`). Saved RTSP URLs and the Gemini API key are encrypted with AES-256-GCM derived from `NUXT_APP_SECRET` (`settingsEncryptionKey()`) before storage in `secrets`, never returned in plaintext over the API, and hot-reloaded into the active CCTV worker without restarting Nuxt. For database operator provisioning, use [Settings format](server/utils/settings-data.ts) and [Encryption helpers](server/utils/cctv-secrets.ts).
-
-For a camera named `entrance`, the stored `value` looks like this.
-
-```json
-{
-  "cameraIds": ["entrance"],
-  "counting": {
-    "storeTimezone": "Asia/Bangkok",
-    "clipDurationSec": 30,
-    "clipOverlapSec": 1.5,
-    "clipFps": 3,
-    "videoResolution": "low",
-    "videoProcessing": "auto",
-    "minEntryConfidence": 0.7
-  }
-}
-```
-
-## Administrator API
-
-Use a Better Auth administrator session for all routes below. JSON responses contain `status` with `code`, `message`, `requestId`, and `requestTime`, plus the result in `data`. Errors return the relevant HTTP status with `data: null`.
-
-| Endpoint                                   | Behavior                                                                                 |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| `GET /api/settings`                        | Read camera list, doorway calibration, counting config, encryption status, and key flags |
-| `PUT /api/settings`                        | Save camera URLs, doorway metadata, counting config, and Gemini key with version locking |
-| `POST /api/decisions/count`                | Count people visible in one uploaded image                                               |
-| `GET /api/cctv/status`                     | Read camera availability, queue depth, latest scored window, and today's walk-in total   |
-| `GET /api/cctv/status/stream`              | Stream worker status, camera states, queue depth, and window updates via SSE             |
-| `GET /api/cctv/preview?cameraId=entrance`  | Stream one camera as MJPEG                                                               |
-| `GET /api/cctv/previews`                   | Stream camera status and JPEG frame updates for all configured cameras via SSE           |
-| `GET /api/cctv/snapshot?cameraId=entrance` | Fetch a single JPEG frame from a configured camera for preview grids and calibration     |
-| `POST /api/cctv/control`                   | Start, pause, resume, or stop entrance group counting                                    |
-| `GET /api/counting-windows`                | List scored clip window metadata and Decision probability distributions by date range    |
-| `PUT /api/customer-entries/:date`          | Manually set or override the total customer entries for a store-local day                |
-| `GET /api/customer-entries`                | List daily customer entry totals for reports                                             |
-
-### Count people in an image
-
-Send the image as the request body with its media type. The limit is 8 MiB. Supported formats are JPEG, PNG, WebP, HEIC, HEIF, GIF, BMP, TIFF, and SVG.
-
-Set `ADMIN_COOKIE_JAR` to the path of a private curl cookie jar containing an administrator session.
-
-```sh
-curl --fail-with-body http://localhost:3000/api/decisions/count \
-  --cookie "$ADMIN_COOKIE_JAR" \
-  -H 'Content-Type: image/jpeg' \
-  --data-binary @people.jpg
-```
-
-Requires a saved Gemini API key. On success, `data` contains `count`, `overLimit`, and the confidence scores. Counting uses one Gemini Decisions request for 0–10 people and a second request for 11–100. Above 100, `overLimit` is true and `count` is null. Gemini safety blocks return HTTP 400 with the provider code and message in `details`.
-
-### Control automated entrance counting
-
-Start, pause, resume, or stop the entrance group worker by sending JSON:
-
-```sh
-curl --fail-with-body http://localhost:3000/api/cctv/control \
-  --cookie "$ADMIN_COOKIE_JAR" \
-  -H 'Content-Type: application/json' \
-  --data '{"action":"start"}'
-```
-
-Send `{"action":"pause"}`, `{"action":"resume"}`, or `{"action":"stop"}` to control the session.
-
-The worker buffers synchronized 5–60s clips (default 30s, plus leading context overlap) across all enabled entrance cameras, burns in each camera's doorway box, `IN` arrow, and `[CONTEXT]`/`[COUNT]` phase marker, and dispatches MP4 clips asynchronously to `gemini-decision-2` alongside annotated reference images and door notes. Video buffers are discarded after scoring; window scores and probability distributions are stored in `counting_windows` (`GET /api/counting-windows`), and walk-in counts meeting `minEntryConfidence` atomically increment `daily_customer_counts` for the store timezone date.
-
-### Record daily customer entries
-
-Automated window scoring increments `daily_customer_counts` directly. Operators can still manually log or override any store-local calendar date in `YYYY-MM-DD` format:
-
-```sh
-curl --fail-with-body -X PUT http://localhost:3000/api/customer-entries/2026-12-20 \
-  --cookie "$ADMIN_COOKIE_JAR" \
-  -H 'Content-Type: application/json' \
-  --data '{"entries":42}'
-```
-
-Each date has one row in `daily_customer_counts`. Sending another total for that date replaces it, so a retry with the same total leaves both the count and `updatedAt` intact. Optionally include `"expectedUpdatedAt"` (the row's prior `updatedAt` timestamp, or `null` to require a new row) to reject stale concurrent writes with HTTP 409. Send zero for a day with zero entries.
-
-```sh
-curl --fail-with-body 'http://localhost:3000/api/customer-entries?from=2026-12-01&to=2026-12-31' \
-  --cookie "$ADMIN_COOKIE_JAR"
-```
-
-Both date filters are optional and inclusive. The API returns the recorded days in date order in `data`, with `date`, `entries`, and `updatedAt` for each row. Unreported days are omitted.
-
-## Development checks
+### Development checks
 
 ```sh
 bun run test
@@ -134,4 +91,4 @@ bun run fmt:check
 bun run build
 ```
 
-Use `bun run db:generate` to generate migrations after schema changes and `bun run db:migrate` to apply them explicitly.
+Use `bun run db:generate` after database schema changes and `bun run db:migrate` to apply migrations explicitly.
