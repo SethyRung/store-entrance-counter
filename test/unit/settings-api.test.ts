@@ -86,6 +86,7 @@ describe("settings API", () => {
       status: { code: ApiResponseCode.Success },
       data: {
         hasGeminiApiKey: false,
+        hasGlobalRtsp: false,
         counting: DEFAULT_COUNTING_CONFIG,
         cameras: [],
         version: 0,
@@ -102,6 +103,68 @@ describe("settings API", () => {
 
     const blockedPut = await putRequest({ version: 0, cameras: [] });
     expect(blockedPut.status).toBe(503);
+  });
+
+  it("saves global defaults with a batch and reuses a camera's channel after a custom override", async () => {
+    const globalRtsp = {
+      address: "192.168.20.45",
+      port: 8554,
+      username: "recorder-user",
+      password: "recorder-password@",
+      stream: "02",
+    };
+    const cameras = Array.from({ length: 16 }, (_, index) => ({
+      label: `Camera ${index + 1}`,
+      useGlobalChannel: index + 1,
+    }));
+    expect((await putRequest({ version: 0, cameras })).status).toBe(400);
+    expect(reloaderSpy).not.toHaveBeenCalled();
+
+    const created = await putRequest({ version: 0, cameras, globalRtsp });
+    expect(created.status).toBe(200);
+    const createdText = await created.text();
+    expect(createdText).not.toContain(globalRtsp.password);
+    expect(createdText).not.toContain(globalRtsp.address);
+    const { data } = JSON.parse(createdText);
+    expect(data.hasGlobalRtsp).toBe(true);
+    expect(data.cameras.map((camera: { globalChannel: number }) => camera.globalChannel)).toEqual(
+      cameras.map((camera) => camera.useGlobalChannel),
+    );
+    const id = data.cameras[15].id as string;
+    const firstId = data.cameras[0].id as string;
+    const originalUrl =
+      "rtsp://recorder-user:recorder-password%40@192.168.20.45:8554/Streaming/Channels/1602";
+    expect(reloaderSpy.mock.lastCall?.[0].cameras[id]).toBe(originalUrl);
+    const { rows } = await client.query(`SELECT value, secrets FROM app_settings WHERE id = 1`);
+    expect(JSON.stringify(rows)).not.toContain(globalRtsp.password);
+    expect(JSON.stringify(rows)).not.toContain(globalRtsp.address);
+    expect(await (await getRequest()).json()).toMatchObject({ data: { hasGlobalRtsp: true } });
+
+    const override = { id, label: "Entrance", doorNotes: "Front glass door" };
+    const firstCamera = { id: firstId, label: "Camera 1" };
+    const updated = await putRequest({
+      version: 1,
+      globalRtsp: { ...globalRtsp, address: "192.168.20.46", stream: "01" },
+      cameras: [firstCamera, { ...override, rtspUrl: "rtsp://camera.test/custom" }],
+    });
+    expect(updated.status).toBe(200);
+    expect(reloaderSpy.mock.lastCall?.[0].cameras).toEqual({
+      [firstId]:
+        "rtsp://recorder-user:recorder-password%40@192.168.20.45:8554/Streaming/Channels/102",
+      [id]: "rtsp://camera.test/custom",
+    });
+    const [{ globalChannel }] = (await updated.json()).data.cameras.slice(1);
+    expect(globalChannel).toBe(16);
+
+    const reset = await putRequest({
+      version: 2,
+      cameras: [firstCamera, { ...override, useGlobalChannel: globalChannel }],
+    });
+    expect(reset.status).toBe(200);
+    expect(reloaderSpy.mock.lastCall?.[0].cameras[id]).toBe(
+      "rtsp://recorder-user:recorder-password%40@192.168.20.46:8554/Streaming/Channels/1601",
+    );
+    expect((await reset.json()).data.cameras[1]).toMatchObject({ ...override, globalChannel: 16 });
   });
 
   it("generates IDs for new cameras, saves doorway metadata & counting config, and preserves secrets", async () => {

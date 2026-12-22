@@ -3,6 +3,7 @@ import { db } from "hub:db";
 import { and, eq } from "drizzle-orm";
 import { createError } from "h3";
 import type { CountingConfigSummary } from "../../shared/types/counter";
+import { buildChannelRtspUrl } from "../../shared/utils/rtsp-url";
 import {
   DEFAULT_COUNTING_CONFIG,
   normalizeCameraMetadata,
@@ -13,7 +14,12 @@ import {
 } from "../../shared/utils/settings";
 import { appSettings } from "../db/schema";
 import { settingsEncryptionKey } from "./cctv-secrets";
-import { protectSettings, revealSettings, storedSettingsSchema } from "./settings-data";
+import {
+  GLOBAL_RTSP_KEY,
+  protectSettings,
+  revealSettings,
+  storedSettingsSchema,
+} from "./settings-data";
 
 export interface RuntimeAppSettings {
   cameras: Record<string, string>;
@@ -57,9 +63,19 @@ export async function loadAppSettings(): Promise<RuntimeAppSettings> {
   }
 
   try {
-    const revealed = revealSettings(row, settingsEncryptionKey(getAppSecret()));
+    const { cameras, cameraMetadata, counting, geminiApiKey } = revealSettings(
+      row,
+      settingsEncryptionKey(getAppSecret()),
+    );
     const { cameraIds, cameraLabels } = storedSettingsSchema.parse(row.value);
-    return { ...revealed, cameraIds, cameraLabels: cameraLabels ?? {} };
+    return {
+      cameras,
+      cameraMetadata,
+      counting,
+      geminiApiKey,
+      cameraIds,
+      cameraLabels: cameraLabels ?? {},
+    };
   } catch {
     throw createError({
       statusCode: 503,
@@ -75,6 +91,7 @@ function formatAdminSettings(
   if (!row) {
     return {
       hasGeminiApiKey: false,
+      hasGlobalRtsp: false,
       counting: { ...DEFAULT_COUNTING_CONFIG },
       cameras: [],
       version: 0,
@@ -96,13 +113,16 @@ function formatAdminSettings(
   const metadataMap = parsed.data.cameraMetadata ?? {};
   return {
     hasGeminiApiKey: Boolean(row.secrets["gemini:api-key"]),
+    hasGlobalRtsp: Boolean(row.secrets[GLOBAL_RTSP_KEY]),
     counting: parsed.data.counting ?? { ...DEFAULT_COUNTING_CONFIG },
     cameras: parsed.data.cameraIds.map((id) => {
       const meta = normalizeCameraMetadata(metadataMap[id]);
+      const channel = parsed.data.cameraChannels?.[id];
       return {
         id,
         label: labels[id] ?? id,
         hasUrl: Boolean(row.secrets[id]),
+        globalChannel: typeof channel === "number" ? channel : undefined,
         enabledForCounting: meta.enabledForCounting,
         viewSide: meta.viewSide,
         doorNotes: meta.doorNotes,
@@ -145,11 +165,7 @@ export async function saveAdminSettings(
     });
   }
 
-  let existing: RuntimeAppSettings = {
-    cameras: {},
-    cameraMetadata: {},
-    counting: { ...DEFAULT_COUNTING_CONFIG },
-  };
+  let existing: ReturnType<typeof revealSettings> | undefined;
   if (existingRow) {
     try {
       existing = revealSettings(existingRow, key);
@@ -163,7 +179,8 @@ export async function saveAdminSettings(
 
   const nextGeminiApiKey = input.clearGeminiApiKey
     ? undefined
-    : input.geminiApiKey || existing.geminiApiKey;
+    : input.geminiApiKey || existing?.geminiApiKey;
+  const globalRtsp = input.globalRtsp ?? existing?.globalRtsp;
 
   const usedIds = new Set(
     input.cameras.map((cam) => cam.id).filter((id): id is string => Boolean(id)),
@@ -179,6 +196,7 @@ export async function saveAdminSettings(
 
   const cameraIds: string[] = [];
   const cameraLabels: Record<string, string> = {};
+  const cameraChannels = new Map<string, number>();
   const cameraMetadata: Record<string, CameraCountingMetadata> = {};
   const mergedCameras: Record<string, string> = {};
 
@@ -187,8 +205,23 @@ export async function saveAdminSettings(
     cameraIds.push(id);
     cameraLabels[id] = cam.label;
 
-    if (cam.rtspUrl) {
-      const urlCheck = rtspUrlSchema.safeParse(cam.rtspUrl);
+    // Keep the assigned channel available for a later reset after a custom URL is saved.
+    const globalChannel = cam.useGlobalChannel ?? existing?.cameraChannels?.[id];
+    if (typeof globalChannel === "number") cameraChannels.set(id, globalChannel);
+
+    let rtspUrl = cam.rtspUrl;
+    if (cam.useGlobalChannel !== undefined) {
+      if (!globalRtsp) {
+        throw createError({
+          statusCode: 400,
+          statusMessage: "Set the global RTSP connection first.",
+        });
+      }
+      rtspUrl = buildChannelRtspUrl(globalRtsp, cam.useGlobalChannel);
+    }
+
+    if (rtspUrl) {
+      const urlCheck = rtspUrlSchema.safeParse(rtspUrl);
       if (!urlCheck.success) {
         throw createError({
           statusCode: 400,
@@ -196,7 +229,7 @@ export async function saveAdminSettings(
         });
       }
       mergedCameras[id] = urlCheck.data;
-    } else if (existing.cameras[id]) {
+    } else if (existing?.cameras[id]) {
       mergedCameras[id] = existing.cameras[id]!;
     } else {
       throw createError({
@@ -205,7 +238,7 @@ export async function saveAdminSettings(
       });
     }
 
-    const prevMeta = existing.cameraMetadata[id];
+    const prevMeta = existing?.cameraMetadata[id];
     const nextReferenceImage = cam.clearReferenceImage
       ? null
       : cam.referenceImage !== undefined
@@ -235,12 +268,11 @@ export async function saveAdminSettings(
     counting: input.counting,
     geminiApiKey: nextGeminiApiKey,
   };
-  const protectedRecord = protectSettings(nextRuntimeSettings, key, {
-    cameraOrder: cameraIds,
-    cameraLabels,
-    cameraMetadata,
-    counting: input.counting,
-  });
+  const protectedRecord = protectSettings(
+    { ...nextRuntimeSettings, globalRtsp, cameraChannels: Object.fromEntries(cameraChannels) },
+    key,
+    { cameraOrder: cameraIds, cameraLabels, cameraMetadata, counting: input.counting },
+  );
 
   const [saved] =
     input.version === 0

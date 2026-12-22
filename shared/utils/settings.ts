@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { CameraViewSide, CountingConfigSummary, DoorwayGeometry } from "../types/counter";
+import { rtspChannelSchema, rtspConnectionSchema } from "./rtsp-url";
 
 export const CAMERA_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
 export const MAX_CAMERAS = 16;
@@ -160,6 +161,7 @@ export interface AdminSettingsCamera {
   id: string;
   label: string;
   hasUrl: boolean;
+  globalChannel?: number;
   enabledForCounting: boolean;
   viewSide: CameraViewSide;
   doorNotes: string;
@@ -170,6 +172,7 @@ export interface AdminSettingsCamera {
 
 export interface AdminSettingsResponse {
   hasGeminiApiKey: boolean;
+  hasGlobalRtsp: boolean;
   counting: CountingConfigSummary;
   cameras: AdminSettingsCamera[];
   version: number;
@@ -182,6 +185,7 @@ export const settingsCameraInputSchema = z.strictObject({
   id: cameraIdSchema.optional(),
   label: cameraLabelSchema,
   rtspUrl: z.string().trim().optional(),
+  useGlobalChannel: rtspChannelSchema.optional(),
   enabledForCounting: z.boolean().default(true),
   viewSide: cameraViewSideSchema.default("outside"),
   doorNotes: z.string().trim().max(300, "Use 300 characters or fewer.").default(""),
@@ -195,6 +199,7 @@ export const settingsUpdateSchema = z
     version: z.number().int().min(0),
     geminiApiKey: z.string().trim().optional(),
     clearGeminiApiKey: z.boolean().optional(),
+    globalRtsp: rtspConnectionSchema.optional(),
     counting: countingConfigSchema.default(DEFAULT_COUNTING_CONFIG),
     cameras: z
       .array(settingsCameraInputSchema)
@@ -211,6 +216,13 @@ export const settingsUpdateSchema = z
 
     const seen = new Set<string>();
     input.cameras.forEach((camera, index) => {
+      if (camera.rtspUrl && camera.useGlobalChannel !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["cameras", index, "rtspUrl"],
+          message: "Choose a custom RTSP URL or use the global connection.",
+        });
+      }
       if (camera.clearReferenceImage && camera.referenceImage) {
         ctx.addIssue({
           code: "custom",

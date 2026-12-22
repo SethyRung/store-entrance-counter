@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { CountingConfigSummary } from "../../shared/types/counter";
+import { rtspChannelSchema, rtspConnectionSchema } from "../../shared/utils/rtsp-url";
 import {
   DEFAULT_COUNTING_CONFIG,
   cameraIdSchema,
@@ -14,10 +15,14 @@ import type { appSettings } from "../db/schema";
 import { decryptSettingSecret, encryptSettingSecret } from "./cctv-secrets";
 
 const geminiKeyName = "gemini:api-key";
+export const GLOBAL_RTSP_KEY = "cameras:global-rtsp";
+const cameraChannelsSchema = z.record(cameraIdSchema, rtspChannelSchema);
 
 export const settingsInput = z.strictObject({
   cameras: z.record(cameraIdSchema, rtspUrlSchema).default({}),
   geminiApiKey: z.string().trim().min(1).optional(),
+  globalRtsp: rtspConnectionSchema.optional(),
+  cameraChannels: cameraChannelsSchema.optional(),
   cameraMetadata: z.record(cameraIdSchema, storedCameraMetadataSchema).optional(),
   counting: countingConfigSchema.optional(),
 });
@@ -26,6 +31,7 @@ export const settingsInput = z.strictObject({
 export const storedSettingsSchema = z.object({
   cameraIds: z.array(cameraIdSchema),
   cameraLabels: z.record(cameraIdSchema, cameraLabelSchema).optional(),
+  cameraChannels: cameraChannelsSchema.optional(),
   cameraMetadata: z.record(cameraIdSchema, storedCameraMetadataSchema).optional(),
   counting: countingConfigSchema.optional(),
 });
@@ -47,6 +53,13 @@ export function protectSettings(
   if (input.geminiApiKey) {
     secrets[geminiKeyName] = encryptSettingSecret(input.geminiApiKey, geminiKeyName, key);
   }
+  if (input.globalRtsp) {
+    secrets[GLOBAL_RTSP_KEY] = encryptSettingSecret(
+      JSON.stringify(input.globalRtsp),
+      GLOBAL_RTSP_KEY,
+      key,
+    );
+  }
   const cameraIds = options?.cameraOrder ? [...options.cameraOrder] : Object.keys(input.cameras);
   const hasLabels = options?.cameraLabels && Object.keys(options.cameraLabels).length > 0;
   const rawMetadata = options?.cameraMetadata ?? input.cameraMetadata;
@@ -57,6 +70,9 @@ export function protectSettings(
     value: {
       cameraIds,
       ...(hasLabels ? { cameraLabels: { ...options?.cameraLabels } } : {}),
+      ...(input.cameraChannels && Object.keys(input.cameraChannels).length
+        ? { cameraChannels: input.cameraChannels }
+        : {}),
       ...(hasMetadata
         ? {
             cameraMetadata: Object.fromEntries(
@@ -87,10 +103,17 @@ export function revealSettings(record: SettingsRecord, key: Buffer) {
   const geminiApiKey = credentials[geminiKeyName]
     ? decryptSettingSecret(credentials[geminiKeyName], geminiKeyName, key)
     : undefined;
+  const globalRtsp = credentials[GLOBAL_RTSP_KEY]
+    ? rtspConnectionSchema.parse(
+        JSON.parse(decryptSettingSecret(credentials[GLOBAL_RTSP_KEY], GLOBAL_RTSP_KEY, key)),
+      )
+    : undefined;
   return {
     cameras,
     cameraMetadata,
     counting: parsed.counting ?? { ...DEFAULT_COUNTING_CONFIG },
     geminiApiKey,
+    globalRtsp,
+    cameraChannels: parsed.cameraChannels,
   };
 }
