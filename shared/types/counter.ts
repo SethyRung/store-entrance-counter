@@ -62,14 +62,6 @@ export interface CountingWindowsPage {
   hasMore: boolean;
 }
 
-export interface PeopleCountResult {
-  count: number | null;
-  overLimit: boolean;
-  rangeConfidence: number | null;
-  countConfidence: number | null;
-  overLimitConfidence: number;
-}
-
 export interface CctvCameraSummary {
   id: string;
   label: string;
@@ -110,15 +102,4 @@ export interface DailyCustomerEntry {
   date: string;
   entries: number;
   updatedAt: string;
-}
-
-export interface ImageAnalysisEntry {
-  id: string;
-  fileName: string;
-  mimeType: string;
-  bytes: number;
-  result: PeopleCountResult | null;
-  errorMessage?: string;
-  safetyDetails?: { code: string; message: string };
-  analyzedAt: string;
 }

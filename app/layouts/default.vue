@@ -31,11 +31,6 @@ const navItems = computed<NavigationMenuItem[][]>(() => [
       icon: "i-lucide-calendar-check",
       to: "/entries",
     },
-    {
-      label: "Analyze",
-      icon: "i-lucide-scan-eye",
-      to: "/analyze",
-    },
   ],
   [
     {

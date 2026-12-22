@@ -49,7 +49,6 @@ export default defineNuxtConfig({
 
   routeRules: {
     "/": { auth: "user" },
-    "/analyze": { auth: "user" },
     "/entries": { auth: "user" },
     "/settings": { auth: "user" },
     "/auth": { auth: "guest" },

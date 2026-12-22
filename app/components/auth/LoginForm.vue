@@ -49,9 +49,7 @@ async function onSubmit(event: FormSubmitEvent<SignInInput>) {
   <UCard :ui="{ body: 'space-y-5' }">
     <div class="space-y-1">
       <h2 class="text-xl font-semibold text-highlighted">Welcome back</h2>
-      <p class="text-sm text-muted">
-        Sign in to monitor cameras, analyze frames, and log daily entries.
-      </p>
+      <p class="text-sm text-muted">Sign in to monitor cameras and log daily entries.</p>
     </div>
 
     <UForm :state="state" :schema="schema" class="space-y-4" @submit="onSubmit">

@@ -4,7 +4,7 @@ Use Store Entrance Counter to count walk-ins through a single store entrance, mo
 
 ## Sign in
 
-Open the app and sign in with your administrator email and password. Administrator access is required for live monitoring, settings, daily reports, and image analysis. Public sign-up is disabled.
+Open the app and sign in with your administrator email and password. Administrator access is required for live monitoring, settings, and daily reports. Public sign-up is disabled.
 
 ## Set up cameras
 
@@ -49,10 +49,6 @@ Repeat this for each camera that will contribute to the count.
 - Click **Log Entries** to enter a confirmed total, or edit an existing day. Check the **Store local date** and click **Save Total**. This replaces the total for that day. Future automated counts for the same date are added to it.
 - Click **Export CSV** to download the daily totals in the selected date range.
 
-## Count people in a photo
-
-Open **Analyze**, upload an image up to **8 MiB**, and click **Analyze Image**. This uses the saved Gemini key to count people visible in the image. The result is separate from **Daily Entries**. Supported formats are JPEG, PNG, WebP, HEIC, HEIF, GIF, BMP, TIFF, and SVG.
-
 ## Troubleshooting
 
 | What you see                          | What to check                                                                                                                                                                               |
@@ -65,7 +61,7 @@ Open **Analyze**, upload an image up to **8 MiB**, and click **Analyze Image**. 
 
 ## Local installation
 
-Install Bun and FFmpeg on the app host. Use Docker Compose for PostgreSQL, or use the built-in PGlite option for local development. SVG uploads also require `rsvg-convert` on the server's `PATH`.
+Install Bun and FFmpeg on the app host. Use Docker Compose for PostgreSQL, or use the built-in PGlite option for local development. Install `rsvg-convert` for the full doorway overlay on scored clips.
 
 1. Copy `.env.example` to `.env`. Set persistent, separate values for `NUXT_BETTER_AUTH_SECRET` and `NUXT_APP_SECRET` using `openssl rand -hex 32` for each. Set `NUXT_PUBLIC_SITE_URL` to the exact origin you use in the browser, such as `http://localhost:3000`.
 2. Set `NUXT_ADMIN_EMAIL` and `NUXT_ADMIN_PASSWORD` before the first launch. You can also set `NUXT_ADMIN_NAME`. The app creates an administrator at startup when one does not exist.

@@ -259,7 +259,7 @@ async function saveSettings() {
     await fetchStatus();
     toast.add({
       title: "Settings saved",
-      description: `Revision ${res.data.version} applied to CCTV worker and image counter.`,
+      description: `Revision ${res.data.version} applied to the CCTV worker.`,
       color: "success",
       icon: "i-lucide-check",
     });

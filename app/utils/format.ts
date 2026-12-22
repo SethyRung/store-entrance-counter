@@ -9,22 +9,6 @@ const relativeUnits: [Intl.RelativeTimeFormatUnit, number][] = [
   ["minute", 60],
 ];
 
-const imageExtensionMimeTypes: Record<string, string> = {
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  png: "image/png",
-  webp: "image/webp",
-  heic: "image/heic",
-  heif: "image/heif",
-  gif: "image/gif",
-  bmp: "image/bmp",
-  tif: "image/tiff",
-  tiff: "image/tiff",
-  svg: "image/svg+xml",
-};
-
-const supportedImageMimeTypes = new Set(Object.values(imageExtensionMimeTypes));
-
 export function formatCompact(n: number): string {
   return new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 }
@@ -79,19 +63,6 @@ export function formatPercent(value: number): string {
   return `${Math.round(Math.min(1, Math.max(0, value)) * 100)}%`;
 }
 
-export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return "0 B";
-  if (bytes < 1024) return `${Math.round(bytes)} B`;
-  const units = ["KiB", "MiB", "GiB"];
-  let value = bytes / 1024;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex++;
-  }
-  return `${value >= 10 ? value.toFixed(1) : value.toFixed(2)} ${units[unitIndex]}`;
-}
-
 export function formatLocalDate(date = new Date()): string {
   const year = String(date.getFullYear()).padStart(4, "0");
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -126,16 +97,6 @@ export function formatCalendarDate(isoDate: string): string {
   });
   const weekday = date.toLocaleDateString("en-US", { weekday: "short" });
   return `${formatted} (${weekday})`;
-}
-
-export function inferImageMimeType(file: Pick<File, "name" | "type">): string | null {
-  const normalizedType = file.type?.split(";")[0]?.trim().toLowerCase();
-  if (normalizedType === "image/jpg") return "image/jpeg";
-  if (normalizedType && supportedImageMimeTypes.has(normalizedType)) {
-    return normalizedType;
-  }
-  const ext = file.name.split(".").pop()?.trim().toLowerCase();
-  return ext ? (imageExtensionMimeTypes[ext] ?? null) : null;
 }
 
 function escapeCsvCell(value: string | number): string {

@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   buildEntriesCsv,
-  formatBytes,
   formatCalendarDate,
   formatClockTime,
   formatCompact,
   formatLocalDate,
   formatPercent,
-  inferImageMimeType,
   shiftLocalDate,
 } from "../../app/utils/format";
 import { ApiResponseCode } from "../../shared/types/response";
@@ -83,25 +81,13 @@ describe("format utilities", () => {
     expect(formatCalendarDate("2026-02-30")).toBe("2026-02-30");
   });
 
-  it("formats numbers, percentages, and byte sizes", () => {
+  it("formats numbers, percentages, and times", () => {
     expect(formatCompact(1500)).toBe("1.5K");
     expect(formatPercent(0.846)).toBe("85%");
     expect(formatPercent(1.4)).toBe("100%");
     expect(formatPercent(-0.2)).toBe("0%");
-    expect(formatBytes(512)).toBe("512 B");
-    expect(formatBytes(1536)).toBe("1.50 KiB");
-    expect(formatBytes(8 * 1024 * 1024)).toBe("8.00 MiB");
     expect(formatClockTime("invalid")).toBe("—");
     expect(formatClockTime("2026-12-21T07:21:28.000Z")).toMatch(/^\d{2}:\d{2}:\d{2}$/);
-  });
-
-  it("infers supported image MIME types", () => {
-    expect(inferImageMimeType({ name: "photo.jpg", type: "image/jpg" })).toBe("image/jpeg");
-    expect(inferImageMimeType({ name: "frame.heic", type: "" })).toBe("image/heic");
-    expect(inferImageMimeType({ name: "diagram.svg", type: "image/svg+xml; charset=utf-8" })).toBe(
-      "image/svg+xml",
-    );
-    expect(inferImageMimeType({ name: "notes.txt", type: "text/plain" })).toBeNull();
   });
 
   it("builds RFC 4180 CSV with formula injection protection", () => {
