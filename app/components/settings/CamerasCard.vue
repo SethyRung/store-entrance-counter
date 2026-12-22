@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import type { CameraViewSide, DoorwayGeometry } from "#shared/types/counter";
-import { MAX_CAMERAS } from "#shared/utils/settings";
+import { rtspChannelSchema, type RtspConnection } from "#shared/utils/rtsp-url";
+import { defaultCameraMetadata, MAX_CAMERAS } from "#shared/utils/settings";
+import type { FormSubmitEvent } from "@nuxt/ui";
+import { z } from "zod";
+import GlobalRtspSetup from "./GlobalRtspSetup.vue";
 
 export interface CameraFormRow {
   key: string;
   id: string;
   label: string;
   rtspUrl: string;
+  globalChannel?: number;
+  useGlobalChannel?: number;
   persisted: boolean;
   hasUrl: boolean;
   enabledForCounting: boolean;
@@ -20,6 +26,7 @@ export interface CameraFormRow {
 
 const props = defineProps<{
   disabled?: boolean;
+  hasGlobalRtsp: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -27,10 +34,18 @@ const emit = defineEmits<{
 }>();
 
 const cameras = defineModel<CameraFormRow[]>({ required: true });
+const globalRtsp = defineModel<RtspConnection>("globalRtsp");
+const globalSetupOpen = ref(false);
 const revealedKeys = reactive<Record<string, boolean>>({});
 const dragIndex = ref<number | null>(null);
 const dropIndex = ref<number | null>(null);
+const resetCamera = ref<CameraFormRow>();
+const resetOpen = ref(false);
+const resetFormId = useId();
+const resetSchema = z.object({ channel: rtspChannelSchema });
+const resetState = reactive<Partial<z.input<typeof resetSchema>>>({});
 
+const availableSlots = computed(() => MAX_CAMERAS - cameras.value.length);
 const canSort = computed(() => !props.disabled && cameras.value.length > 1);
 
 const viewSideItems: { label: string; value: CameraViewSide }[] = [
@@ -39,23 +54,53 @@ const viewSideItems: { label: string; value: CameraViewSide }[] = [
   { label: "Overhead (top-down)", value: "overhead" },
 ];
 
-function addCamera() {
-  if (cameras.value.length >= MAX_CAMERAS) return;
-  cameras.value.push({
+function newCamera(channel?: number): CameraFormRow {
+  return {
     key: crypto.randomUUID(),
     id: "",
-    label: "",
+    label: channel === undefined ? "" : `Camera ${channel}`,
     rtspUrl: "",
+    useGlobalChannel: channel,
     persisted: false,
     hasUrl: false,
-    enabledForCounting: true,
-    viewSide: "outside",
-    doorNotes: "",
-    doorGeometry: null,
-    referenceImage: null,
+    ...defaultCameraMetadata(),
     hasReferenceImage: false,
     clearReferenceImage: false,
-  });
+  };
+}
+
+function addCamera() {
+  if (availableSlots.value > 0) cameras.value.push(newCamera());
+}
+
+function configureGlobalRtsp(connection?: RtspConnection, range?: { first: number; last: number }) {
+  if (range) {
+    const count = range.last - range.first + 1;
+    if (count > availableSlots.value) return;
+    cameras.value.push(
+      ...Array.from({ length: count }, (_, index) => newCamera(range.first + index)),
+    );
+  }
+  globalRtsp.value = connection;
+}
+
+function openReset(cam: CameraFormRow) {
+  if (!props.hasGlobalRtsp && !globalRtsp.value) {
+    globalSetupOpen.value = true;
+    return;
+  }
+  resetCamera.value = cam;
+  resetState.channel = cam.useGlobalChannel ?? cam.globalChannel;
+  resetOpen.value = true;
+}
+
+function resetToGlobal({ data }: FormSubmitEvent<z.output<typeof resetSchema>>) {
+  const cam = resetCamera.value;
+  if (!cam) return;
+  cam.rtspUrl = "";
+  cam.useGlobalChannel = data.channel;
+  revealedKeys[cam.key] = false;
+  resetOpen.value = false;
 }
 
 function removeCamera(index: number) {
@@ -126,7 +171,7 @@ function isCalibrated(cam: CameraFormRow): boolean {
 </script>
 
 <template>
-  <UCard>
+  <UCard :ui="{ footer: 'flex justify-center' }">
     <template #header>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -140,13 +185,13 @@ function isCalibrated(cam: CameraFormRow): boolean {
           </p>
         </div>
 
-        <UButton
-          icon="i-lucide-plus"
-          label="Add Camera"
-          color="primary"
-          size="sm"
-          :disabled="disabled || cameras.length >= MAX_CAMERAS"
-          @click="addCamera"
+        <GlobalRtspSetup
+          v-model:open="globalSetupOpen"
+          :available-slots="availableSlots"
+          :has-saved="hasGlobalRtsp"
+          :staged-connection="globalRtsp"
+          :disabled="disabled"
+          @configure="configureGlobalRtsp"
         />
       </div>
     </template>
@@ -156,19 +201,8 @@ function isCalibrated(cam: CameraFormRow): boolean {
       icon="i-lucide-camera-off"
       variant="naked"
       title="No cameras configured"
-      description="Add an entrance camera label and RTSP stream URL to enable live preview and walk-in counting."
-    >
-      <template #actions>
-        <UButton
-          icon="i-lucide-plus"
-          label="Add Camera"
-          color="primary"
-          size="sm"
-          :disabled="disabled"
-          @click="addCamera"
-        />
-      </template>
-    </UEmpty>
+      description="Use Global RTSP Setup to generate cameras by channel, or add a camera individually."
+    />
 
     <div v-else class="space-y-4">
       <div
@@ -277,24 +311,39 @@ function isCalibrated(cam: CameraFormRow): boolean {
           <UFormField
             :name="`cameras.${index}.rtspUrl`"
             label="RTSP URL"
-            :required="!cam.persisted"
+            :required="!cam.persisted && cam.useGlobalChannel === undefined"
             :help="
-              cam.persisted && cam.hasUrl
-                ? 'Saved securely. Leave blank to keep; enter a new rtsp:// or rtsps:// URL to replace.'
-                : 'Full rtsp:// or rtsps:// stream URL (credentials included).'
+              cam.useGlobalChannel !== undefined
+                ? `Save Settings to use global RTSP for channel ${cam.useGlobalChannel}.`
+                : cam.persisted && cam.hasUrl
+                  ? 'Saved securely. Leave blank to keep; enter a new rtsp:// or rtsps:// URL to replace.'
+                  : 'Full rtsp:// or rtsps:// stream URL (credentials included).'
             "
           >
+            <template #hint>
+              <UButton
+                type="button"
+                label="Reset to Global"
+                variant="link"
+                size="xs"
+                :disabled="disabled"
+                @click="openReset(cam)"
+              />
+            </template>
             <UInput
               :id="`settings-camera-${cam.key}-url`"
               v-model="cam.rtspUrl"
               :type="revealedKeys[cam.key] ? 'text' : 'password'"
               :placeholder="
-                cam.persisted && cam.hasUrl
-                  ? '•••••••• (unchanged)'
-                  : 'rtsp://user:password@ip:554/Streaming/Channels/id'
+                cam.useGlobalChannel !== undefined
+                  ? `Global RTSP · Channel ${cam.useGlobalChannel}`
+                  : cam.persisted && cam.hasUrl
+                    ? '•••••••• (unchanged)'
+                    : 'rtsp://user:password@ip:554/Streaming/Channels/id'
               "
               :disabled="disabled"
               class="w-full font-mono"
+              @update:model-value="cam.useGlobalChannel = undefined"
             >
               <template #trailing>
                 <button
@@ -409,5 +458,43 @@ function isCalibrated(cam: CameraFormRow): boolean {
         </div>
       </div>
     </div>
+
+    <UModal
+      v-model:open="resetOpen"
+      title="Reset to Global RTSP"
+      :description="`Use the shared connection for ${resetCamera?.label || 'this camera'}.`"
+      :ui="{ footer: 'justify-end' }"
+    >
+      <template #body>
+        <UForm
+          :id="resetFormId"
+          :schema="resetSchema"
+          :state="resetState"
+          :disabled="disabled"
+          novalidate
+          @submit="resetToGlobal"
+        >
+          <UFormField name="channel" label="Channel number" required>
+            <UInput v-model="resetState.channel" type="number" min="1" class="w-full" />
+          </UFormField>
+        </UForm>
+      </template>
+      <template #footer="{ close }">
+        <UButton type="button" label="Cancel" color="neutral" variant="ghost" @click="close" />
+        <UButton type="submit" :form="resetFormId" label="Use Global RTSP" :disabled="disabled" />
+      </template>
+    </UModal>
+
+    <template #footer>
+      <UButton
+        type="button"
+        icon="i-lucide-plus"
+        label="Add Camera"
+        color="primary"
+        size="sm"
+        :disabled="disabled || !availableSlots"
+        @click="addCamera"
+      />
+    </template>
   </UCard>
 </template>

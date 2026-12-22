@@ -3,6 +3,11 @@ import type { CountingConfigSummary, DoorwayGeometry } from "#shared/types/count
 import type { ApiResponse } from "#shared/types/response";
 import { isSuccessResponse } from "#shared/types/response";
 import {
+  rtspChannelSchema,
+  rtspConnectionSchema,
+  type RtspConnection,
+} from "#shared/utils/rtsp-url";
+import {
   cameraLabelSchema,
   cameraViewSideSchema,
   countingConfigSchema,
@@ -35,6 +40,7 @@ const activeSection = ref("cameras");
 interface SettingsFormState {
   geminiApiKey: string;
   clearGeminiApiKey: boolean;
+  globalRtsp?: RtspConnection;
   counting: CountingConfigSummary;
   cameras: CameraFormRow[];
 }
@@ -64,11 +70,13 @@ function snapshotState() {
   return JSON.stringify({
     geminiApiKey: formState.geminiApiKey.trim(),
     clearGeminiApiKey: formState.clearGeminiApiKey,
+    globalRtsp: formState.globalRtsp,
     counting: formState.counting,
     cameras: formState.cameras.map((cam) => ({
       id: cam.id.trim(),
       label: cam.label.trim(),
       rtspUrl: cam.rtspUrl.trim(),
+      useGlobalChannel: cam.useGlobalChannel,
       persisted: cam.persisted,
       enabledForCounting: cam.enabledForCounting,
       viewSide: cam.viewSide,
@@ -84,12 +92,14 @@ function applyResponse(data: AdminSettingsResponse) {
   serverSettings.value = data;
   formState.geminiApiKey = "";
   formState.clearGeminiApiKey = false;
+  formState.globalRtsp = undefined;
   formState.counting = { ...data.counting };
   formState.cameras = data.cameras.map((cam) => ({
     key: cam.id,
     id: cam.id,
     label: cam.label,
     rtspUrl: "",
+    globalChannel: cam.globalChannel,
     persisted: true,
     hasUrl: cam.hasUrl,
     enabledForCounting: cam.enabledForCounting,
@@ -112,6 +122,7 @@ const formSchema = computed(() =>
     .object({
       geminiApiKey: z.string().trim(),
       clearGeminiApiKey: z.boolean(),
+      globalRtsp: rtspConnectionSchema.optional(),
       counting: countingConfigSchema,
       cameras: z
         .array(
@@ -120,6 +131,7 @@ const formSchema = computed(() =>
             id: z.string(),
             label: cameraLabelSchema,
             rtspUrl: z.string().trim(),
+            useGlobalChannel: rtspChannelSchema.optional(),
             persisted: z.boolean(),
             hasUrl: z.boolean(),
             enabledForCounting: z.boolean(),
@@ -144,7 +156,7 @@ const formSchema = computed(() =>
               message: checked.error.issues[0]?.message ?? "Enter a valid rtsp:// or rtsps:// URL.",
             });
           }
-        } else if (!cam.persisted || !cam.hasUrl) {
+        } else if (cam.useGlobalChannel === undefined && (!cam.persisted || !cam.hasUrl)) {
           ctx.addIssue({
             code: "custom",
             path: ["cameras", index, "rtspUrl"],
@@ -211,6 +223,7 @@ async function saveSettings() {
       version: serverSettings.value.version,
       ...(formState.geminiApiKey.trim() ? { geminiApiKey: formState.geminiApiKey.trim() } : {}),
       ...(formState.clearGeminiApiKey ? { clearGeminiApiKey: true } : {}),
+      globalRtsp: formState.globalRtsp,
       counting: {
         ...formState.counting,
         storeTimezone: formState.counting.storeTimezone.trim(),
@@ -219,6 +232,7 @@ async function saveSettings() {
         ...(cam.id.trim() ? { id: cam.id.trim() } : {}),
         label: cam.label.trim(),
         ...(cam.rtspUrl.trim() ? { rtspUrl: cam.rtspUrl.trim() } : {}),
+        useGlobalChannel: cam.useGlobalChannel,
         enabledForCounting: cam.enabledForCounting,
         viewSide: cam.viewSide,
         doorNotes: cam.doorNotes.trim(),
@@ -412,6 +426,8 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm("Leave with unsaved sett
               <template #cameras>
                 <SettingsCamerasCard
                   v-model="formState.cameras"
+                  v-model:global-rtsp="formState.globalRtsp"
+                  :has-global-rtsp="serverSettings.hasGlobalRtsp"
                   :disabled="saving"
                   @calibrate="openCalibration"
                 />
