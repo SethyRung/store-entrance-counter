@@ -26,8 +26,8 @@ const initialConnection: RtspConnection = {
   stream: "01",
 };
 const streams = [
-  { label: "Main (01)", value: "01" },
-  { label: "Sub (02)", value: "02" },
+  { label: "Main (01)", value: "01", description: "Higher video quality, more bandwidth" },
+  { label: "Sub (02)", value: "02", description: "Lower video quality, less bandwidth" },
 ];
 const schema = z.object({
   connection: rtspConnectionSchema.optional(),
@@ -129,7 +129,12 @@ function applySettings({ data }: FormSubmitEvent<z.output<typeof schema>>) {
             />
           </UFormField>
           <UFormField name="connection.stream" label="Stream" required>
-            <USelect v-model="state.connection.stream" :items="streams" class="w-full" />
+            <USelect
+              v-model="state.connection.stream"
+              :items="streams"
+              class="w-full"
+              :ui="{ itemDescription: 'text-xs whitespace-normal' }"
+            />
           </UFormField>
         </template>
         <UCheckbox
