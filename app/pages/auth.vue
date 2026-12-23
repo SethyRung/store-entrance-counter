@@ -13,9 +13,9 @@ useHead({ title: "Sign in — Entrance Counter" });
     <div class="w-full max-w-md space-y-6">
       <div class="flex items-center gap-3">
         <div
-          class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary"
+          class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-inverted dark:bg-elevated"
         >
-          <UIcon name="i-lucide-scan-eye" class="size-5.5" />
+          <img src="/entrance-counter-mark.png" width="32" height="32" alt="" />
         </div>
         <div>
           <h1 class="text-lg font-semibold text-highlighted">Entrance Counter</h1>

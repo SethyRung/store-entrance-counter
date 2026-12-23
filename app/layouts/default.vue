@@ -66,13 +66,14 @@ const userMenuItems = computed<DropdownMenuItem[][]>(() => [
       <template #header="{ collapsed }">
         <NuxtLink
           to="/"
+          aria-label="Entrance Counter home"
           class="flex w-full items-center gap-2.5 overflow-hidden py-1"
           :class="collapsed ? 'justify-center' : ''"
         >
           <div
-            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary"
+            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-inverted dark:bg-elevated"
           >
-            <UIcon name="i-lucide-scan-eye" class="size-4.5" />
+            <img src="/entrance-counter-mark.png" width="24" height="24" alt="" />
           </div>
           <div v-if="!collapsed" class="min-w-0">
             <p class="truncate text-sm font-semibold text-highlighted">Entrance Counter</p>
