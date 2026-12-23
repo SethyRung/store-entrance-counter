@@ -288,10 +288,17 @@ function exportCsv() {
   <UDashboardPanel id="daily-entries">
     <template #header>
       <DefineDatePicker v-slot="{ label, value, update }">
-        <UFormField :label="label" orientation="horizontal">
+        <UFormField
+          :label="label"
+          orientation="horizontal"
+          class="flex-1"
+          :ui="{ root: 'flex-col items-stretch gap-1 lg:flex-row lg:items-center lg:gap-2' }"
+        >
           <UInputDate
             :model-value="value"
             locale="en-GB"
+            size="sm"
+            class="w-full lg:w-auto"
             @update:model-value="(next) => update(next as DateValue | null | undefined)"
           >
             <template #trailing>
@@ -301,6 +308,7 @@ function exportCsv() {
                   variant="link"
                   size="xs"
                   icon="i-lucide-calendar"
+                  :aria-label="`Open ${label.toLowerCase()} calendar`"
                   class="px-0"
                 />
 
@@ -323,45 +331,55 @@ function exportCsv() {
         </UFormField>
       </DefineDatePicker>
 
-      <UDashboardNavbar title="Daily Entries">
+      <UDashboardNavbar title="Daily Entries" class="px-3 sm:px-6" :ui="{ title: 'block' }">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
 
         <template #right>
           <template v-if="isAdmin">
-            <UButton
-              icon="i-lucide-plus"
-              label="Log Entries"
-              color="primary"
-              size="sm"
-              @click="openCreateModal"
-            />
-            <UButton
-              icon="i-lucide-download"
-              label="Export CSV"
-              color="neutral"
-              variant="outline"
-              size="sm"
-              :disabled="entries.length === 0"
-              @click="exportCsv"
-            />
-            <UButton
-              icon="i-lucide-refresh-cw"
-              label="Refresh"
-              color="neutral"
-              variant="outline"
-              size="sm"
-              :loading="loading"
-              @click="fetchEntries()"
-            />
+            <UTooltip text="Log Entries">
+              <UButton
+                icon="i-lucide-plus"
+                color="neutral"
+                variant="ghost"
+                class="size-9 justify-center"
+                @click="openCreateModal"
+              />
+            </UTooltip>
+            <UTooltip text="Export CSV">
+              <UButton
+                icon="i-lucide-download"
+                color="neutral"
+                variant="ghost"
+                class="size-9 justify-center"
+                :disabled="entries.length === 0"
+                @click="exportCsv"
+              />
+            </UTooltip>
+            <UTooltip text="Refresh">
+              <UButton
+                icon="i-lucide-refresh-cw"
+                color="neutral"
+                variant="ghost"
+                class="size-9 justify-center"
+                :loading="loading"
+                @click="fetchEntries()"
+              />
+            </UTooltip>
           </template>
 
           <UColorModeButton />
         </template>
       </UDashboardNavbar>
 
-      <UDashboardToolbar v-if="isAdmin">
+      <UDashboardToolbar
+        v-if="isAdmin"
+        :ui="{
+          root: 'flex-wrap gap-x-4 gap-y-2 px-3 py-2 sm:px-6',
+          right: 'min-w-0 max-w-full grow flex-wrap gap-2 sm:grow-0',
+        }"
+      >
         <template #left>
           <UToggleGroup
             :model-value="activePreset"
@@ -377,16 +395,14 @@ function exportCsv() {
         </template>
 
         <template #right>
-          <div class="flex flex-wrap items-center gap-3">
-            <DatePicker label="From" :value="fromDateValue" :update="updateFromDate" />
-            <DatePicker label="To" :value="toDateValue" :update="updateToDate" />
-          </div>
+          <DatePicker label="From" :value="fromDateValue" :update="updateFromDate" />
+          <DatePicker label="To" :value="toDateValue" :update="updateToDate" />
         </template>
       </UDashboardToolbar>
     </template>
 
     <template #body>
-      <div class="mx-auto w-full max-w-7xl space-y-6 p-4 sm:p-6">
+      <div class="mx-auto w-full max-w-7xl space-y-6 sm:p-6">
         <AdminAccessGate v-if="!isAdmin" />
 
         <template v-else>

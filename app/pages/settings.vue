@@ -283,24 +283,22 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm("Leave with unsaved sett
         <template #right>
           <template v-if="isAdmin">
             <UButton
-              icon="i-lucide-refresh-cw"
-              label="Reload"
-              color="neutral"
-              variant="outline"
-              size="sm"
-              :loading="loading"
-              :disabled="saving"
-              @click="reloadSettings"
-            />
-            <UButton
               type="submit"
               form="settings-form"
               icon="i-lucide-save"
               label="Save Settings"
               color="primary"
-              size="sm"
               :loading="saving"
               :disabled="!serverSettings?.encryptionReady || !dirty || !!loadError"
+            />
+
+            <UButton
+              icon="i-lucide-refresh-cw"
+              color="neutral"
+              variant="ghost"
+              :loading="loading"
+              :disabled="saving"
+              @click="reloadSettings"
             />
           </template>
 
