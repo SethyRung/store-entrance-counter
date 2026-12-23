@@ -11,6 +11,7 @@ import {
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
+import type { CountingWindowCorrection } from "#shared/types/counter";
 
 export const cctvSession = pgTable("cctv_session", {
   id: integer().primaryKey(),
@@ -59,6 +60,7 @@ export const countingWindows = pgTable(
     errorMessage: text("error_message"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     completedAt: timestamp("completed_at", { withTimezone: true }),
+    correction: jsonb().$type<CountingWindowCorrection>(),
   },
   (table) => [
     index("counting_windows_store_date_window_start_idx").on(table.storeDate, table.windowStart),

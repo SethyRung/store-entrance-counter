@@ -1,0 +1,95 @@
+<script setup lang="ts">
+import type { FormSubmitEvent } from "@nuxt/ui";
+import type { CountingWindowRecord } from "#shared/types/counter";
+
+const props = defineProps<{ window: CountingWindowRecord }>();
+const emit = defineEmits<{ close: []; saved: [] }>();
+
+type CorrectionInput = Omit<CountingWindowCorrection, "reviewedAt" | "reviewedBy">;
+
+const formId = useId();
+const toast = useToast();
+const state = reactive<Partial<CorrectionInput>>({ reason: "", alreadyIncluded: false });
+const saving = ref(false);
+const error = ref("");
+
+async function save(event: FormSubmitEvent<CorrectionInput>) {
+  if (saving.value) return;
+  saving.value = true;
+  error.value = "";
+  try {
+    const response = await $fetch<ApiResponse<CountingWindowCorrection>>(
+      `/api/counting-windows/${encodeURIComponent(props.window.id)}/correction`,
+      { method: "PUT", body: event.data },
+    );
+    if (!isSuccessResponse(response)) {
+      error.value = response.status.message || "Could not save the correction.";
+      return;
+    }
+    toast.add({ title: "Window correction saved", color: "success", icon: "i-lucide-check" });
+    emit("saved");
+  } catch (err) {
+    error.value = extractApiError(err, "Could not save the correction.").message;
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <UModal
+    :open="true"
+    :dismissible="!saving"
+    :close="!saving"
+    title="Review counting window"
+    :description="`${window.storeDate} · ${formatClockTime(window.windowStart)} – ${formatClockTime(window.windowEnd)}`"
+    :ui="{ footer: 'justify-end' }"
+    @update:open="!$event && emit('close')"
+  >
+    <template #body>
+      <UForm
+        :id="formId"
+        :schema="countingWindowCorrectionSchema"
+        :state="state"
+        class="space-y-4"
+        @submit="save"
+      >
+        <UFormField name="entries" label="Confirmed walk-ins" required>
+          <UInputNumber
+            v-model="state.entries"
+            :min="0"
+            :step="1"
+            :disabled="saving"
+            class="w-full"
+          />
+        </UFormField>
+        <UFormField name="reason" label="Reason for correction" required>
+          <UTextarea
+            v-model="state.reason"
+            :maxlength="500"
+            :rows="3"
+            :disabled="saving"
+            class="w-full"
+          />
+        </UFormField>
+        <UCheckbox
+          v-model="state.alreadyIncluded"
+          label="Already included in the daily total"
+          description="Select this if a previous daily total edit already counted these walk-ins."
+          :disabled="saving"
+        />
+        <UAlert v-if="error" color="error" variant="subtle" :title="error" />
+      </UForm>
+    </template>
+    <template #footer>
+      <UButton
+        label="Cancel"
+        color="neutral"
+        variant="ghost"
+        :disabled="saving"
+        @click="emit('close')"
+      />
+      <UButton type="submit" :form="formId" label="Save correction" :loading="saving" />
+    </template>
+  </UModal>
+</template>

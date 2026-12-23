@@ -35,6 +35,7 @@ beforeAll(async () => {
   );
   await applyMigration("0002_glossy_toro.sql");
   await applyMigration("0003_fair_vulture.sql");
+  await applyMigration("0004_window_correction.sql");
   const { default: list } = await import("#server/api/customer-entries/index.get");
   const { default: put } = await import("#server/api/customer-entries/[date].put");
   ({ getDailyCustomerEntryCount } = await import("#server/utils/customer-entries"));

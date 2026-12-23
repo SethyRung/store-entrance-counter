@@ -1,16 +1,31 @@
 import { db } from "hub:db";
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { countingWindows, dailyCustomerCounts } from "#server/db/schema";
 import type { ScoredWindowPatch } from "#server/utils/scoring-queue";
+import type { CountingWindowCorrection } from "#shared/types/counter";
+import { REVIEWABLE_WINDOW_STATUSES } from "#shared/utils/counting-window-review";
 
-export async function completeCountingWindow(id: string, patch: ScoredWindowPatch) {
-  const entries = patch.entryCount ?? 0;
+export const pendingWindowReview = and(
+  isNull(countingWindows.correction),
+  or(
+    inArray(countingWindows.status, REVIEWABLE_WINDOW_STATUSES),
+    and(eq(countingWindows.status, "scored"), eq(countingWindows.overLimit, true)),
+  ),
+);
+
+async function applyWindowEntries(
+  id: string,
+  eligible: SQL | undefined,
+  patch: PgUpdateSetSource<typeof countingWindows>,
+  entries: number,
+) {
   // The Neon HTTP driver needs a single statement for this conditional write.
   const applied = db.$with("applied_window").as(
     db
       .update(countingWindows)
-      .set({ ...patch, status: "scored", completedAt: new Date(patch.completedAt) })
-      .where(and(eq(countingWindows.id, id), eq(countingWindows.status, "scoring")))
+      .set(patch)
+      .where(and(eq(countingWindows.id, id), eligible))
       .returning({
         storeDate: countingWindows.storeDate,
         entries: sql<number>`${entries}::integer`.as("entries"),
@@ -45,4 +60,22 @@ export async function completeCountingWindow(id: string, patch: ScoredWindowPatc
     .leftJoin(totals, eq(totals.date, applied.storeDate));
 
   return result;
+}
+
+export function completeCountingWindow(id: string, patch: ScoredWindowPatch) {
+  return applyWindowEntries(
+    id,
+    eq(countingWindows.status, "scoring"),
+    { ...patch, status: "scored", completedAt: new Date(patch.completedAt) },
+    patch.entryCount ?? 0,
+  );
+}
+
+export function correctCountingWindow(id: string, correction: CountingWindowCorrection) {
+  return applyWindowEntries(
+    id,
+    pendingWindowReview,
+    { correction },
+    correction.alreadyIncluded ? 0 : correction.entries,
+  );
 }

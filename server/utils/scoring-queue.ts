@@ -75,6 +75,7 @@ export function createWindowRecord(fields: WindowBaseFields): CountingWindowReco
     errorMessage: null,
     createdAt: nowIso,
     completedAt: null,
+    correction: null,
     ...fields,
   };
 }

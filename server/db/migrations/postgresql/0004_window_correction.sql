@@ -1,0 +1,1 @@
+ALTER TABLE "counting_windows" ADD COLUMN "correction" jsonb;

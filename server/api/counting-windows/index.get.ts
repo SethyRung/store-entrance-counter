@@ -4,6 +4,7 @@ import { getValidatedQuery } from "h3";
 import { z } from "zod";
 import type { CountingWindowsPage } from "#shared/types/counter";
 import { countingWindows } from "#server/db/schema";
+import { pendingWindowReview } from "#server/utils/counting-windows";
 import { customerEntryDate } from "#server/utils/customer-entry-date";
 import { defineAdminApiHandler } from "#server/utils/response";
 
@@ -11,7 +12,7 @@ const querySchema = z
   .strictObject({
     from: customerEntryDate.optional(),
     to: customerEntryDate.optional(),
-    status: z.enum(countingWindows.status.enumValues).optional(),
+    status: z.enum([...countingWindows.status.enumValues, "needs-review"]).optional(),
     limit: z.coerce.number().int().min(1).max(500).default(100),
     offset: z.coerce.number().int().min(0).default(0),
   })
@@ -27,7 +28,7 @@ export default defineAdminApiHandler(async (event): Promise<CountingWindowsPage>
   const whereClause = and(
     from ? gte(countingWindows.storeDate, from) : undefined,
     to ? lte(countingWindows.storeDate, to) : undefined,
-    status ? eq(countingWindows.status, status) : undefined,
+    status === "needs-review" ? pendingWindowReview : status && eq(countingWindows.status, status),
   );
 
   const [countResult, rows] = await Promise.all([

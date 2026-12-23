@@ -6,6 +6,7 @@ export type CameraViewSide = "outside" | "inside" | "overhead";
 export type VideoResolution = "low" | "medium";
 export type VideoProcessingMode = "static" | "agentic" | "auto";
 export type CountingWindowStatus = "scoring" | "scored" | "skipped" | "dropped" | "error";
+export type CountingWindowFilter = CountingWindowStatus | "needs-review";
 
 export interface DoorwayBox {
   x: number;
@@ -36,6 +37,14 @@ export interface CountingConfigSummary {
   minEntryConfidence: number;
 }
 
+export interface CountingWindowCorrection {
+  entries: number;
+  reason: string;
+  alreadyIncluded: boolean;
+  reviewedAt: string;
+  reviewedBy: string;
+}
+
 export interface CountingWindowRecord {
   id: string;
   storeDate: string;
@@ -54,6 +63,7 @@ export interface CountingWindowRecord {
   errorMessage: string | null;
   createdAt: string;
   completedAt: string | null;
+  correction: CountingWindowCorrection | null;
 }
 
 export interface CountingWindowsPage {

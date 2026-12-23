@@ -29,7 +29,7 @@ const windowPageSize = 10;
 const windows = ref<CountingWindowRecord[]>([]);
 const windowPage = ref(1);
 const windowsTotal = ref(0);
-const windowFilter = ref<CountingWindowStatus | "all">("all");
+const windowFilter = ref<CountingWindowFilter | "all">("all");
 const loadingWindows = ref(false);
 const loading = ref(false);
 const fetchError = ref<string | null>(null);
@@ -430,6 +430,7 @@ function exportCsv() {
             :loading="loadingWindows"
             :error="windowsError"
             @update:page="fetchWindows"
+            @corrected="handleSaved"
           />
 
           <EntriesFormModal

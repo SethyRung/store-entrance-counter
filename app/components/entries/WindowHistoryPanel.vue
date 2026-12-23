@@ -13,9 +13,11 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   "update:page": [page: number];
+  corrected: [];
 }>();
 
-const filter = defineModel<CountingWindowStatus | "all">("filter", { required: true });
+const filter = defineModel<CountingWindowFilter | "all">("filter", { required: true });
+const correctingWindow = ref<CountingWindowRecord | null>(null);
 const visibleRange = computed(() => {
   const offset = (props.page - 1) * props.pageSize;
   const first = formatNumber(offset + 1);
@@ -24,8 +26,9 @@ const visibleRange = computed(() => {
     : first;
 });
 
-const statusItems: { label: string; value: CountingWindowStatus | "all" }[] = [
+const statusItems: { label: string; value: CountingWindowFilter | "all" }[] = [
   { label: "All statuses", value: "all" },
+  { label: "Review queue", value: "needs-review" },
   { label: "Scored", value: "scored" },
   { label: "Scoring", value: "scoring" },
   { label: "Skipped", value: "skipped" },
@@ -44,6 +47,11 @@ const columns: TableColumn<CountingWindowRecord>[] = [
   },
   { accessorKey: "probabilities", header: "Confidence & Distribution" },
 ];
+
+function onCorrected() {
+  correctingWindow.value = null;
+  emit("corrected");
+}
 
 function rowId(row: { id?: string }) {
   return row.id ?? "";
@@ -97,7 +105,7 @@ function topProbabilities(probs: Record<string, number> | null) {
       :columns="columns"
       :loading="loading"
       :get-row-id="rowId"
-      empty="No matching windows."
+      :empty="filter === 'needs-review' ? 'No windows awaiting review.' : 'No matching windows.'"
       class="w-full"
     >
       <template #windowStart-cell="{ row }">
@@ -137,14 +145,31 @@ function topProbabilities(probs: Record<string, number> | null) {
           <UTooltip v-if="row.original.errorMessage" :text="row.original.errorMessage">
             <UIcon name="i-lucide-info" class="size-3.5 text-muted" />
           </UTooltip>
+          <UBadge
+            v-if="row.original.correction"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            label="Reviewed"
+          />
+          <UButton
+            v-else-if="isCountingWindowReviewable(row.original)"
+            label="Review"
+            variant="soft"
+            size="xs"
+            @click="correctingWindow = row.original"
+          />
         </div>
       </template>
 
       <template #entryCount-cell="{ row }">
         <div class="flex items-center justify-end gap-1.5">
+          <span v-if="row.original.correction" class="font-semibold tabular-nums text-highlighted">
+            {{ formatNumber(row.original.correction.entries) }}
+          </span>
           <UTooltip
-            v-if="row.original.status === 'scored' && row.original.overLimit"
-            :text="`Over ${MAX_ENTRANCE_WINDOW_COUNT} walk-ins — not auto-added; review daily total manually.`"
+            v-else-if="row.original.status === 'scored' && row.original.overLimit"
+            text="Review this window to confirm the count."
           >
             <UBadge
               color="warning"
@@ -160,7 +185,11 @@ function topProbabilities(probs: Record<string, number> | null) {
       </template>
 
       <template #probabilities-cell="{ row }">
-        <div v-if="row.original.status === 'scored'" class="space-y-1">
+        <div v-if="row.original.correction" class="max-w-64 space-y-1 text-xs text-muted">
+          <p class="wrap-break-word">{{ row.original.correction.reason }}</p>
+          <p v-if="row.original.correction.alreadyIncluded">Already included in the daily total</p>
+        </div>
+        <div v-else-if="row.original.status === 'scored'" class="space-y-1">
           <div class="flex flex-wrap items-center gap-2 text-xs text-muted">
             <span v-if="row.original.hasEntryConfidence !== null">
               Entry flag: {{ formatPercent(row.original.hasEntryConfidence) }}
@@ -208,5 +237,12 @@ function topProbabilities(probs: Record<string, number> | null) {
         @update:page="emit('update:page', $event)"
       />
     </div>
+
+    <EntriesWindowCorrectionModal
+      v-if="correctingWindow"
+      :window="correctingWindow"
+      @close="correctingWindow = null"
+      @saved="onCorrected"
+    />
   </UCard>
 </template>

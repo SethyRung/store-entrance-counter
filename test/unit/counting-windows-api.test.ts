@@ -29,9 +29,14 @@ beforeAll(async () => {
   await applyMigration("0001_brainy_steve_rogers.sql");
   await applyMigration("0002_glossy_toro.sql");
   await applyMigration("0003_fair_vulture.sql");
+  await applyMigration("0004_window_correction.sql");
   ({ completeCountingWindow } = await import("#server/utils/counting-windows"));
   const { default: listWindows } = await import("#server/api/counting-windows/index.get");
-  const router = createRouter().get("/api/counting-windows", listWindows);
+  const { default: correctWindow } =
+    await import("#server/api/counting-windows/[id]/correction.put");
+  const router = createRouter()
+    .get("/api/counting-windows", listWindows)
+    .put("/api/counting-windows/:id/correction", correctWindow);
   handle = toWebHandler(createApp().use(router));
 });
 
@@ -48,6 +53,16 @@ afterAll(async () => {
 
 function request(query = "") {
   return handle(new Request(`http://localhost/api/counting-windows${query}`));
+}
+
+function correct(id: string, body: Record<string, unknown>) {
+  return handle(
+    new Request(`http://localhost/api/counting-windows/${id}/correction`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 function windowFixture(id: string, status: typeof countingWindows.$inferSelect.status, hour = 10) {
@@ -182,6 +197,9 @@ it("filters the entire date range before counting matches and paginating", async
 
   const page = await (await request("?status=error&limit=1&offset=1")).json();
   expect(page.data).toMatchObject({ items: [{ id: "older-error" }], total: 2, hasMore: false });
+
+  const queue = await (await request("?status=needs-review&from=2026-12-20&limit=1")).json();
+  expect(queue.data).toMatchObject({ items: [{ id: "over-limit" }], total: 2, hasMore: true });
 });
 
 it("commits scoring and its daily increment together and applies each window once", async () => {
@@ -206,4 +224,52 @@ it("commits scoring and its daily increment together and applies each window onc
     { status: "scored", entryCount: 1 },
   ]);
   expect(await db.select().from(dailyCustomerCounts)).toMatchObject([{ entries: 2_147_483_647 }]);
+});
+
+it("records a correction once, keeps its reason, and removes the window from the queue", async () => {
+  const dropped = crypto.randomUUID();
+  const overLimit = crypto.randomUUID();
+  const scored = crypto.randomUUID();
+  await db
+    .insert(countingWindows)
+    .values([
+      windowFixture(dropped, "dropped"),
+      { ...windowFixture(overLimit, "scored", 11), overLimit: true },
+      windowFixture(scored, "scored", 12),
+    ]);
+  await db.insert(dailyCustomerCounts).values({ date: "2026-12-20", entries: 7 });
+  const correction = {
+    entries: 3,
+    reason: " Checked against the recorder. ",
+    alreadyIncluded: false,
+  };
+
+  requireUserSession.mockRejectedValueOnce(createError({ statusCode: 403 }));
+  expect((await correct(dropped, correction)).status).toBe(403);
+  expect((await correct(crypto.randomUUID(), correction)).status).toBe(404);
+  expect((await correct(scored, correction)).status).toBe(409);
+  expect((await correct(dropped, { ...correction, reason: " " })).status).toBe(400);
+  expect((await correct(dropped, { ...correction, entries: -1 })).status).toBe(400);
+
+  const responses = await Promise.all([correct(dropped, correction), correct(dropped, correction)]);
+  expect(responses.map((res) => res.status)).toEqual([200, 200]);
+  const [first, second] = await Promise.all(responses.map((res) => res.json()));
+  expect(first.data).toEqual(second.data);
+  expect(first.data).toMatchObject({
+    entries: 3,
+    reason: "Checked against the recorder.",
+    reviewedBy: "u1",
+  });
+  expect((await correct(dropped, { ...correction, entries: 4 })).status).toBe(409);
+
+  const review = await (await request("?status=needs-review")).json();
+  expect(review.data).toMatchObject({ items: [{ id: overLimit }], total: 1 });
+  expect(
+    (await correct(overLimit, { ...correction, entries: 9, alreadyIncluded: true })).status,
+  ).toBe(200);
+  const empty = await (await request("?status=needs-review")).json();
+  expect(empty.data).toMatchObject({ items: [], total: 0 });
+  expect(await db.select().from(dailyCustomerCounts)).toMatchObject([{ entries: 10 }]);
+  const history = await (await request("?status=dropped")).json();
+  expect(history.data.items).toMatchObject([{ id: dropped, correction: first.data }]);
 });

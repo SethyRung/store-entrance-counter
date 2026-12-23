@@ -110,7 +110,7 @@ const rows = computed(() => {
         variant="subtle"
         icon="i-lucide-triangle-alert"
         :title="`Over ${MAX_ENTRANCE_WINDOW_COUNT} walk-ins detected`"
-        description="Overflow window was not auto-added; review and update totals in Daily Entries."
+        description="Open the review queue in Daily Entries to confirm the count."
       />
 
       <p v-if="latest?.errorMessage" class="text-xs text-error">
