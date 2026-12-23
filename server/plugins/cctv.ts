@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { cctvSession, countingWindows } from "#server/db/schema";
 
 let worker: CctvWorker;
@@ -61,13 +61,16 @@ export default defineNitroPlugin((nitro) => {
     },
     persistWindow: {
       create: async (row) => {
-        await db.insert(countingWindows).values({
-          ...row,
-          windowStart: new Date(row.windowStart),
-          windowEnd: new Date(row.windowEnd),
-          createdAt: new Date(row.createdAt),
-          completedAt: row.completedAt ? new Date(row.completedAt) : null,
-        });
+        await db
+          .insert(countingWindows)
+          .values({
+            ...row,
+            windowStart: new Date(row.windowStart),
+            windowEnd: new Date(row.windowEnd),
+            createdAt: new Date(row.createdAt),
+            completedAt: row.completedAt ? new Date(row.completedAt) : null,
+          })
+          .onConflictDoNothing({ target: countingWindows.id });
       },
       update: async (id, patch) => {
         await db
@@ -81,12 +84,9 @@ export default defineNitroPlugin((nitro) => {
                   ? new Date(patch.completedAt)
                   : null,
           })
-          .where(eq(countingWindows.id, id));
+          .where(and(eq(countingWindows.id, id), eq(countingWindows.status, "scoring")));
       },
-      incrementDaily: async (storeDate, delta) => {
-        const record = await incrementDailyCustomerEntries(storeDate, delta);
-        return record.entries;
-      },
+      complete: completeCountingWindow,
       getDailyTotal: (storeDate) => getDailyCustomerEntryCount(storeDate),
     },
     load: async () => {

@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createApp, createError, createRouter, toWebHandler } from "h3";
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { countingWindows } from "#server/db/schema";
 import { formatStoreDate } from "#server/utils/customer-entry-date";
 import { ApiResponseCode } from "#shared/types/response";
 import { isAdminUser } from "#shared/utils/auth";
@@ -13,7 +14,7 @@ const requireUserSession = vi.fn(async () => {});
 vi.mock("hub:db", () => ({ db }));
 
 let handle: ReturnType<typeof toWebHandler>;
-let incrementDailyCustomerEntries: typeof import("#server/utils/customer-entries").incrementDailyCustomerEntries;
+let completeCountingWindow: typeof import("#server/utils/counting-windows").completeCountingWindow;
 let getDailyCustomerEntryCount: typeof import("#server/utils/customer-entries").getDailyCustomerEntryCount;
 
 async function applyMigration(filename: string) {
@@ -36,8 +37,8 @@ beforeAll(async () => {
   await applyMigration("0003_fair_vulture.sql");
   const { default: list } = await import("#server/api/customer-entries/index.get");
   const { default: put } = await import("#server/api/customer-entries/[date].put");
-  ({ incrementDailyCustomerEntries, getDailyCustomerEntryCount } =
-    await import("#server/utils/customer-entries"));
+  ({ getDailyCustomerEntryCount } = await import("#server/utils/customer-entries"));
+  ({ completeCountingWindow } = await import("#server/utils/counting-windows"));
   const router = createRouter()
     .get("/api/customer-entries", list)
     .put("/api/customer-entries/:date", put);
@@ -236,15 +237,30 @@ it("requires administrator access and supports multi-role and ban checks", async
 });
 
 it("atomically increments daily totals and coexists with manual PUT overrides", async () => {
-  await incrementDailyCustomerEntries("2026-12-20", 3);
-  await incrementDailyCustomerEntries("2026-12-20", 4);
+  const storeDate = "2026-12-20";
+  const windowStart = new Date(`${storeDate}T10:00:00Z`);
+  const windowEnd = new Date(`${storeDate}T10:00:30Z`);
+  await db.insert(countingWindows).values(
+    ["first", "second", "third"].map((id) => ({
+      id,
+      storeDate,
+      windowStart,
+      windowEnd,
+      overlapSec: 0,
+      cameraIds: [],
+      status: "scoring" as const,
+    })),
+  );
+  const completedAt = windowEnd.toISOString();
+  await completeCountingWindow("first", { entryCount: 3, completedAt });
+  await completeCountingWindow("second", { entryCount: 4, completedAt });
   expect(await getDailyCustomerEntryCount("2026-12-20")).toBe(7);
 
   const overrideRes = await save("2026-12-20", 12);
   expect(overrideRes.status).toBe(200);
   expect(await getDailyCustomerEntryCount("2026-12-20")).toBe(12);
 
-  await incrementDailyCustomerEntries("2026-12-20", 2);
+  await completeCountingWindow("third", { entryCount: 2, completedAt });
   expect(await getDailyCustomerEntryCount("2026-12-20")).toBe(14);
 });
 

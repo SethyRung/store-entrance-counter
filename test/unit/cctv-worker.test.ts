@@ -53,9 +53,10 @@ function createMemoryPersistence(initialToday = 0) {
     update: vi.fn(async (id, patch) => {
       updated.push({ id, patch });
     }),
-    incrementDaily: vi.fn(async (_date, delta) => {
-      dailyTotal += delta;
-      return dailyTotal;
+    complete: vi.fn(async (id, patch) => {
+      updated.push({ id, patch });
+      dailyTotal += patch.entryCount ?? 0;
+      return { dailyTotal };
     }),
     getDailyTotal: vi.fn(async () => dailyTotal),
   };
@@ -336,7 +337,7 @@ it("runs async scoring concurrently, guards out-of-order latestWindow, and updat
   expect(resolvers).toHaveLength(5);
   resolvers[4]?.({ ...defaultDecision, entryCount: 2 });
   await vi.advanceTimersByTimeAsync(0);
-  expect(persistence.incrementDaily).toHaveBeenCalled();
+  expect(persistence.complete).toHaveBeenCalled();
 });
 
 it("reconnects a lost camera while counting is active", async () => {

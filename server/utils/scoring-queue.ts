@@ -18,10 +18,18 @@ export type CountingWindowPatch = Partial<
   >
 >;
 
+export type ScoredWindowPatch = CountingWindowPatch & {
+  completedAt: string;
+  entryCount: number | null;
+};
+
 export interface WindowPersistence {
   create: (row: CountingWindowRecord) => Promise<void>;
   update: (id: string, patch: CountingWindowPatch) => Promise<void>;
-  incrementDaily: (storeDate: string, delta: number) => Promise<number | null>;
+  complete: (
+    id: string,
+    patch: ScoredWindowPatch,
+  ) => Promise<{ dailyTotal: number | null } | undefined>;
   getDailyTotal: (storeDate: string) => Promise<number | null>;
 }
 
@@ -147,13 +155,13 @@ export class WindowScoringQueue {
       status: "scoring",
     });
 
-    await this.options.persistWindow?.create(initialRecord).catch(() => {});
-    if (job.signal.aborted || this.#closed) {
-      await this.#markAborted(job.id);
-      return;
-    }
-
     try {
+      await this.options.persistWindow?.create(initialRecord);
+      if (job.signal.aborted || this.#closed) {
+        await this.#markAborted(job.id);
+        return;
+      }
+
       const settledClips = await Promise.allSettled(
         job.captured.map(async (item): Promise<EntranceClipInput> => {
           const { videoMp4, overlayMode } = await this.options.encodeClip({
@@ -222,7 +230,7 @@ export class WindowScoringQueue {
       }
 
       const completedAt = new Date().toISOString();
-      const scoredPatch: CountingWindowPatch = {
+      const scoredPatch: ScoredWindowPatch = {
         cameraIds: contributingIds,
         status: "scored",
         hasEntry: result.hasEntry,
@@ -235,15 +243,11 @@ export class WindowScoringQueue {
         errorMessage: null,
         completedAt,
       };
-      await this.options.persistWindow?.update(job.id, scoredPatch).catch(() => {});
-
-      if (result.entryCount !== null && result.entryCount > 0) {
-        const updatedTotal = await this.options.persistWindow
-          ?.incrementDaily(job.storeDate, result.entryCount)
-          .catch(() => null);
-        if (updatedTotal !== null && updatedTotal !== undefined) {
-          this.options.onTodayIncremented(job.storeDate, updatedTotal);
-        }
+      if (this.options.persistWindow) {
+        const saved = await this.options.persistWindow.complete(job.id, scoredPatch);
+        if (!saved) return;
+        if (saved.dailyTotal !== null)
+          this.options.onTodayIncremented(job.storeDate, saved.dailyTotal);
       }
 
       this.options.onWindowSettled({ ...initialRecord, ...scoredPatch }, false);

@@ -3,7 +3,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createApp, createError, createRouter, toWebHandler } from "h3";
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { countingWindows } from "#server/db/schema";
+import { countingWindows, dailyCustomerCounts } from "#server/db/schema";
 import { ApiResponseCode } from "#shared/types/response";
 
 const client = new PGlite();
@@ -12,6 +12,7 @@ const requireUserSession = vi.fn(async () => ({ user: { id: "u1", role: "admin" 
 vi.mock("hub:db", () => ({ db }));
 
 let handle: ReturnType<typeof toWebHandler>;
+let completeCountingWindow: typeof import("#server/utils/counting-windows").completeCountingWindow;
 
 async function applyMigration(filename: string) {
   const path = new URL(`../../server/db/migrations/postgresql/${filename}`, import.meta.url);
@@ -28,6 +29,7 @@ beforeAll(async () => {
   await applyMigration("0001_brainy_steve_rogers.sql");
   await applyMigration("0002_glossy_toro.sql");
   await applyMigration("0003_fair_vulture.sql");
+  ({ completeCountingWindow } = await import("#server/utils/counting-windows"));
   const { default: listWindows } = await import("#server/api/counting-windows/index.get");
   const router = createRouter().get("/api/counting-windows", listWindows);
   handle = toWebHandler(createApp().use(router));
@@ -36,7 +38,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   requireUserSession.mockReset();
   requireUserSession.mockResolvedValue({ user: { id: "u1", role: "admin" } });
-  await client.exec(`DELETE FROM counting_windows`);
+  await client.exec("DELETE FROM counting_windows; DELETE FROM daily_customer_counts");
 });
 
 afterAll(async () => {
@@ -46,6 +48,19 @@ afterAll(async () => {
 
 function request(query = "") {
   return handle(new Request(`http://localhost/api/counting-windows${query}`));
+}
+
+function windowFixture(id: string, status: typeof countingWindows.$inferSelect.status) {
+  const windowStart = new Date(Date.UTC(2026, 11, 20, 10));
+  return {
+    id,
+    status,
+    storeDate: "2026-12-20",
+    windowStart,
+    windowEnd: new Date(windowStart.getTime() + 30_000),
+    overlapSec: 0,
+    cameraIds: [],
+  };
 }
 
 it("lists counting windows in reverse chronological order with inclusive date filtering and pagination", async () => {
@@ -151,4 +166,28 @@ it("validates query parameters and enforces admin access", async () => {
 
   requireUserSession.mockRejectedValueOnce(createError({ statusCode: 403 }));
   expect((await request()).status).toBe(403);
+});
+
+it("commits scoring and its daily increment together and applies each window once", async () => {
+  await db.insert(countingWindows).values(windowFixture("scoring-window", "scoring"));
+  await db.insert(dailyCustomerCounts).values({ date: "2026-12-20", entries: 2_147_483_646 });
+  const completedAt = "2026-12-20T10:01:00.000Z";
+
+  await expect(
+    completeCountingWindow("scoring-window", { entryCount: 2, completedAt }),
+  ).rejects.toThrow();
+  expect(await db.select().from(countingWindows)).toMatchObject([
+    { status: "scoring", entryCount: null },
+  ]);
+  expect(await db.select().from(dailyCustomerCounts)).toMatchObject([{ entries: 2_147_483_646 }]);
+
+  const results = await Promise.all([
+    completeCountingWindow("scoring-window", { entryCount: 1, completedAt }),
+    completeCountingWindow("scoring-window", { entryCount: 1, completedAt }),
+  ]);
+  expect(results.filter(Boolean)).toEqual([{ storeDate: "2026-12-20", dailyTotal: 2_147_483_647 }]);
+  expect(await db.select().from(countingWindows)).toMatchObject([
+    { status: "scored", entryCount: 1 },
+  ]);
+  expect(await db.select().from(dailyCustomerCounts)).toMatchObject([{ entries: 2_147_483_647 }]);
 });
