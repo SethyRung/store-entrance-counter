@@ -1,6 +1,6 @@
 import { db } from "hub:db";
 import { eq, sql } from "drizzle-orm";
-import { dailyCustomerCounts } from "../db/schema";
+import { dailyCustomerCounts } from "#server/db/schema";
 
 export async function incrementDailyCustomerEntries(storeDate: string, delta: number) {
   if (!Number.isInteger(delta) || delta < 0) {

@@ -1,4 +1,4 @@
-import type { DoorwayGeometry } from "../types/counter";
+import type { DoorwayGeometry } from "#shared/types/counter";
 
 export const DOORWAY_OVERLAY_COLORS = {
   boxFill: "rgba(16, 185, 129, 0.16)",

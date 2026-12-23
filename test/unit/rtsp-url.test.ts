@@ -3,7 +3,7 @@ import {
   buildChannelRtspUrl,
   rtspChannelSchema,
   rtspConnectionSchema,
-} from "../../shared/utils/rtsp-url";
+} from "#shared/utils/rtsp-url";
 
 describe("channel RTSP URL", () => {
   const connection = {

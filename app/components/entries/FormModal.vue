@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { parseDate, type DateValue } from "@internationalized/date";
 import type { DailyCustomerEntry } from "#shared/types/counter";
-import { isSuccessResponse, type ApiResponse } from "#shared/types/response";
 import type { FormSubmitEvent } from "@nuxt/ui";
 import { z } from "zod";
 

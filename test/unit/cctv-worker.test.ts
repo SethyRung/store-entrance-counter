@@ -1,14 +1,14 @@
 import { once } from "node:events";
 import { afterEach, expect, it, vi } from "vitest";
-import { CctvCamera, readCameraFrames } from "../../server/utils/cctv-camera";
-import { CctvWorker, type CountingSession } from "../../server/utils/cctv-worker";
+import { CctvCamera, readCameraFrames } from "#server/utils/cctv-camera";
+import { CctvWorker, type CountingSession } from "#server/utils/cctv-worker";
 import type {
   EntranceWindowDecisionInput,
   EntranceWindowDecisionResult,
-} from "../../server/utils/count-entrance-window";
-import type { CameraRuntimeEntry, WindowPersistence } from "../../server/utils/scoring-queue";
-import type { CountingWindowRecord } from "../../shared/types/counter";
-import { DEFAULT_COUNTING_CONFIG, type CameraCountingMetadata } from "../../shared/utils/settings";
+} from "#server/utils/count-entrance-window";
+import type { CameraRuntimeEntry, WindowPersistence } from "#server/utils/scoring-queue";
+import type { CountingWindowRecord } from "#shared/types/counter";
+import { DEFAULT_COUNTING_CONFIG, type CameraCountingMetadata } from "#shared/utils/settings";
 
 const defaultDecision: EntranceWindowDecisionResult = {
   hasEntry: true,

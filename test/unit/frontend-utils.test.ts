@@ -7,10 +7,10 @@ import {
   formatLocalDate,
   formatPercent,
   shiftLocalDate,
-} from "../../app/utils/format";
-import { ApiResponseCode } from "../../shared/types/response";
-import { extractApiError } from "../../shared/utils/api";
-import { isAdminUser } from "../../shared/utils/auth";
+} from "~/utils/format";
+import { ApiResponseCode } from "#shared/types/response";
+import { extractApiError } from "#shared/utils/api";
+import { isAdminUser } from "#shared/utils/auth";
 
 describe("isAdminUser", () => {
   it("supports single and multi-role admin accounts while enforcing bans", () => {

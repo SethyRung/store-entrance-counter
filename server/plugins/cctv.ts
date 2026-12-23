@@ -1,22 +1,6 @@
-import { db } from "hub:db";
 import { eq } from "drizzle-orm";
-import type { CountingConfigSummary } from "../../shared/types/counter";
-import { DEFAULT_COUNTING_CONFIG } from "../../shared/utils/settings";
-import { cctvSession, countingWindows } from "../db/schema";
-import {
-  loadAppSettings,
-  registerSettingsReloader,
-  type RuntimeAppSettings,
-} from "../utils/app-settings";
-import { CctvCamera } from "../utils/cctv-camera";
-import { createEntranceWindowCounter } from "../utils/count-entrance-window";
-import {
-  getDailyCustomerEntryCount,
-  incrementDailyCustomerEntries,
-} from "../utils/customer-entries";
-import type { CameraRuntimeEntry } from "../utils/scoring-queue";
+import { cctvSession, countingWindows } from "#server/db/schema";
 
-import { CctvWorker, registerActiveCctvWorker } from "../utils/cctv-worker";
 let worker: CctvWorker;
 let syncRuntime: ((settings: RuntimeAppSettings) => void) | undefined;
 

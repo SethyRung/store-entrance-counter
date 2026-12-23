@@ -4,11 +4,11 @@ import { createApp, createError, createRouter, toWebHandler } from "h3";
 import { readFile } from "node:fs/promises";
 import { once } from "node:events";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { CctvCamera } from "../../server/utils/cctv-camera";
-import { CctvWorker, type CountingSession } from "../../server/utils/cctv-worker";
-import type { CameraRuntimeEntry } from "../../server/utils/scoring-queue";
-import { ApiResponseCode } from "../../shared/types/response";
-import { CAMERA_ID_PATTERN, DEFAULT_COUNTING_CONFIG } from "../../shared/utils/settings";
+import { CctvCamera } from "#server/utils/cctv-camera";
+import { CctvWorker, type CountingSession } from "#server/utils/cctv-worker";
+import type { CameraRuntimeEntry } from "#server/utils/scoring-queue";
+import { ApiResponseCode } from "#shared/types/response";
+import { CAMERA_ID_PATTERN, DEFAULT_COUNTING_CONFIG } from "#shared/utils/settings";
 
 const client = new PGlite();
 const db = drizzle({ client });
@@ -20,7 +20,7 @@ let appSecret = "s".repeat(32);
 vi.mock("hub:db", () => ({ db }));
 
 let handle: ReturnType<typeof toWebHandler>;
-let registerSettingsReloader: typeof import("../../server/utils/app-settings").registerSettingsReloader;
+let registerSettingsReloader: typeof import("#server/utils/app-settings").registerSettingsReloader;
 
 async function applyMigration(filename: string) {
   const path = new URL(`../../server/db/migrations/postgresql/${filename}`, import.meta.url);
@@ -42,10 +42,10 @@ beforeAll(async () => {
   await applyMigration("0002_glossy_toro.sql");
   await applyMigration("0003_fair_vulture.sql");
 
-  ({ registerSettingsReloader } = await import("../../server/utils/app-settings"));
+  ({ registerSettingsReloader } = await import("#server/utils/app-settings"));
   registerSettingsReloader(reloaderSpy);
-  const { default: getSettings } = await import("../../server/api/settings/index.get");
-  const { default: putSettings } = await import("../../server/api/settings/index.put");
+  const { default: getSettings } = await import("#server/api/settings/index.get");
+  const { default: putSettings } = await import("#server/api/settings/index.put");
   const router = createRouter().get("/api/settings", getSettings).put("/api/settings", putSettings);
   handle = toWebHandler(createApp().use(router));
 });

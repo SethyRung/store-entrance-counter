@@ -2,10 +2,10 @@ import { db } from "hub:db";
 import { and, desc, gte, lte, sql } from "drizzle-orm";
 import { getValidatedQuery } from "h3";
 import { z } from "zod";
-import type { CountingWindowsPage } from "../../../shared/types/counter";
-import { countingWindows } from "../../db/schema";
-import { customerEntryDate } from "../../utils/customer-entry-date";
-import { defineAdminApiHandler } from "../../utils/response";
+import type { CountingWindowsPage } from "#shared/types/counter";
+import { countingWindows } from "#server/db/schema";
+import { customerEntryDate } from "#server/utils/customer-entry-date";
+import { defineAdminApiHandler } from "#server/utils/response";
 
 const querySchema = z
   .strictObject({

@@ -5,7 +5,7 @@ import {
   setResponseStatus,
   type H3Event,
 } from "h3";
-import { isAdminUser } from "../../shared/utils/auth";
+import { isAdminUser } from "#shared/utils/auth";
 
 export function requireAdminSession(event: H3Event) {
   return requireUserSession(event, { rule: ({ user }) => isAdminUser(user) });

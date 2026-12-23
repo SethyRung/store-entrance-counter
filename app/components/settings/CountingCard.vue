@@ -1,9 +1,5 @@
 <script setup lang="ts">
-import type {
-  CountingConfigSummary,
-  VideoProcessingMode,
-  VideoResolution,
-} from "#shared/types/counter";
+import type { CountingConfigSummary } from "#shared/types/counter";
 
 defineProps<{
   hasGeminiApiKey: boolean;

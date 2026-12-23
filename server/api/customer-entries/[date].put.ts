@@ -2,10 +2,10 @@ import { db } from "hub:db";
 import { and, eq, sql } from "drizzle-orm";
 import { createError, getRequestHeader, getValidatedRouterParams, readValidatedBody } from "h3";
 import { z } from "zod";
-import { dailyCustomerCounts } from "../../db/schema";
-import { getActiveCctvWorker } from "../../utils/cctv-worker";
-import { customerEntryDate } from "../../utils/customer-entry-date";
-import { defineAdminApiHandler } from "../../utils/response";
+import { dailyCustomerCounts } from "#server/db/schema";
+import { getActiveCctvWorker } from "#server/utils/cctv-worker";
+import { customerEntryDate } from "#server/utils/customer-entry-date";
+import { defineAdminApiHandler } from "#server/utils/response";
 
 const params = z.object({ date: customerEntryDate });
 const body = z.strictObject({

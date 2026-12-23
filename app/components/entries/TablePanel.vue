@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { DailyCustomerEntry } from "#shared/types/counter";
 import type { TableColumn } from "@nuxt/ui";
 
 const props = defineProps<{

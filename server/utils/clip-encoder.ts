@@ -3,12 +3,9 @@ import { randomUUID } from "node:crypto";
 import { readFile, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DoorwayGeometry } from "../../shared/types/counter";
-import {
-  DOORWAY_OVERLAY_COLORS,
-  computeDoorwayOverlayLayout,
-} from "../../shared/utils/doorway-overlay";
-import type { CctvFrame } from "./cctv-camera";
+import type { DoorwayGeometry } from "#shared/types/counter";
+import { DOORWAY_OVERLAY_COLORS, computeDoorwayOverlayLayout } from "#shared/utils/doorway-overlay";
+import type { CctvFrame } from "#server/utils/cctv-camera";
 
 const SOF_MARKERS = new Set([
   0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf,

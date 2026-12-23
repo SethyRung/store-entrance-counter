@@ -1,4 +1,3 @@
-import { useCctvWorker } from "../../plugins/cctv";
-import { defineAdminApiHandler } from "../../utils/response";
+import { useCctvWorker } from "#server/plugins/cctv";
 
 export default defineAdminApiHandler(() => useCctvWorker().status());

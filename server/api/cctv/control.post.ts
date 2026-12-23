@@ -1,7 +1,5 @@
-import { createError, getRequestHeader, readValidatedBody } from "h3";
 import { z } from "zod";
-import { useCctvWorker } from "../../plugins/cctv";
-import { defineAdminApiHandler } from "../../utils/response";
+import { useCctvWorker } from "#server/plugins/cctv";
 
 const controlSchema = z.object({
   action: z.enum(["start", "pause", "resume", "stop"]),

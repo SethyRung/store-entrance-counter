@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CctvStatus, CountingAction } from "#shared/types/counter";
+import type { CctvStatus } from "#shared/types/counter";
 
 const props = defineProps<{
   status: CctvStatus | null;

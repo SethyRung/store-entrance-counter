@@ -1,23 +1,4 @@
 <script setup lang="ts">
-import type { CountingConfigSummary, DoorwayGeometry } from "#shared/types/counter";
-import type { ApiResponse } from "#shared/types/response";
-import { isSuccessResponse } from "#shared/types/response";
-import {
-  rtspChannelSchema,
-  rtspConnectionSchema,
-  type RtspConnection,
-} from "#shared/utils/rtsp-url";
-import {
-  cameraLabelSchema,
-  cameraViewSideSchema,
-  countingConfigSchema,
-  DEFAULT_COUNTING_CONFIG,
-  doorwayGeometrySchema,
-  MAX_CAMERAS,
-  referenceImageSchema,
-  rtspUrlSchema,
-  type AdminSettingsResponse,
-} from "#shared/utils/settings";
 import type { FormErrorEvent, TabsItem } from "@nuxt/ui";
 import { z } from "zod";
 import type { CameraFormRow } from "~/components/settings/CamerasCard.vue";

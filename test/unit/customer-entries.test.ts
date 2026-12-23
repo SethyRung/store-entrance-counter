@@ -3,9 +3,9 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createApp, createError, createRouter, toWebHandler } from "h3";
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { formatStoreDate } from "../../server/utils/customer-entry-date";
-import { ApiResponseCode } from "../../shared/types/response";
-import { isAdminUser } from "../../shared/utils/auth";
+import { formatStoreDate } from "#server/utils/customer-entry-date";
+import { ApiResponseCode } from "#shared/types/response";
+import { isAdminUser } from "#shared/utils/auth";
 
 const client = new PGlite();
 const db = drizzle({ client });
@@ -13,8 +13,8 @@ const requireUserSession = vi.fn(async () => {});
 vi.mock("hub:db", () => ({ db }));
 
 let handle: ReturnType<typeof toWebHandler>;
-let incrementDailyCustomerEntries: typeof import("../../server/utils/customer-entries").incrementDailyCustomerEntries;
-let getDailyCustomerEntryCount: typeof import("../../server/utils/customer-entries").getDailyCustomerEntryCount;
+let incrementDailyCustomerEntries: typeof import("#server/utils/customer-entries").incrementDailyCustomerEntries;
+let getDailyCustomerEntryCount: typeof import("#server/utils/customer-entries").getDailyCustomerEntryCount;
 
 async function applyMigration(filename: string) {
   const path = new URL(`../../server/db/migrations/postgresql/${filename}`, import.meta.url);
@@ -34,10 +34,10 @@ beforeAll(async () => {
   );
   await applyMigration("0002_glossy_toro.sql");
   await applyMigration("0003_fair_vulture.sql");
-  const { default: list } = await import("../../server/api/customer-entries/index.get");
-  const { default: put } = await import("../../server/api/customer-entries/[date].put");
+  const { default: list } = await import("#server/api/customer-entries/index.get");
+  const { default: put } = await import("#server/api/customer-entries/[date].put");
   ({ incrementDailyCustomerEntries, getDailyCustomerEntryCount } =
-    await import("../../server/utils/customer-entries"));
+    await import("#server/utils/customer-entries"));
   const router = createRouter()
     .get("/api/customer-entries", list)
     .put("/api/customer-entries/:date", put);

@@ -1,10 +1,6 @@
 <script setup lang="ts">
-import type { CameraViewSide, DoorwayGeometry } from "#shared/types/counter";
-import { rtspChannelSchema, type RtspConnection } from "#shared/utils/rtsp-url";
-import { defaultCameraMetadata, MAX_CAMERAS } from "#shared/utils/settings";
 import type { FormSubmitEvent } from "@nuxt/ui";
 import { z } from "zod";
-import GlobalRtspSetup from "./GlobalRtspSetup.vue";
 
 export interface CameraFormRow {
   key: string;
@@ -185,7 +181,7 @@ function isCalibrated(cam: CameraFormRow): boolean {
           </p>
         </div>
 
-        <GlobalRtspSetup
+        <SettingsGlobalRtspSetup
           v-model:open="globalSetupOpen"
           :available-slots="availableSlots"
           :has-saved="hasGlobalRtsp"

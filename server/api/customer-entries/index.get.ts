@@ -2,9 +2,9 @@ import { db } from "hub:db";
 import { and, asc, gte, lte } from "drizzle-orm";
 import { getValidatedQuery } from "h3";
 import { z } from "zod";
-import { dailyCustomerCounts } from "../../db/schema";
-import { customerEntryDate } from "../../utils/customer-entry-date";
-import { defineAdminApiHandler } from "../../utils/response";
+import { dailyCustomerCounts } from "#server/db/schema";
+import { customerEntryDate } from "#server/utils/customer-entry-date";
+import { defineAdminApiHandler } from "#server/utils/response";
 
 const range = z
   .strictObject({ from: customerEntryDate.optional(), to: customerEntryDate.optional() })

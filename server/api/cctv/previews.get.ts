@@ -1,15 +1,6 @@
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import {
-  createError,
-  defineEventHandler,
-  getQuery,
-  setResponseHeader,
-  setResponseHeaders,
-} from "h3";
-import { CAMERA_ID_PATTERN, MAX_CAMERAS } from "../../../shared/utils/settings";
-import { useCctvWorker } from "../../plugins/cctv";
-import { createErrorResponse, requireAdminSession } from "../../utils/response";
+import { useCctvWorker } from "#server/plugins/cctv";
 
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, "Cache-Control", "no-store");

@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import type { DailyCustomerEntry } from "#shared/types/counter";
-
 const props = defineProps<{
   entries: DailyCustomerEntry[];
   loading?: boolean;

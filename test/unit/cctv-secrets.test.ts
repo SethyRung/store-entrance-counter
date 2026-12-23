@@ -3,8 +3,8 @@ import {
   decryptSettingSecret,
   encryptSettingSecret,
   settingsEncryptionKey,
-} from "../../server/utils/cctv-secrets";
-import { protectSettings, revealSettings, settingsInput } from "../../server/utils/settings-data";
+} from "#server/utils/cctv-secrets";
+import { protectSettings, revealSettings, settingsInput } from "#server/utils/settings-data";
 
 it("seals camera URLs and rejects another camera, key, or changed ciphertext", () => {
   const url = "rtsp://operator:example@camera.test/Streaming/Channels/201";

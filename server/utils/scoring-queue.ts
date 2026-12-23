@@ -1,8 +1,8 @@
-import type { CountingConfigSummary, CountingWindowRecord } from "../../shared/types/counter";
-import type { CameraCountingMetadata } from "../../shared/utils/settings";
-import type { CctvCamera, CctvFrame } from "./cctv-camera";
-import type { encodeAnnotatedClip } from "./clip-encoder";
-import type { EntranceClipInput, EntranceWindowCounter } from "./count-entrance-window";
+import type { CountingConfigSummary, CountingWindowRecord } from "#shared/types/counter";
+import type { CameraCountingMetadata } from "#shared/utils/settings";
+import type { CctvCamera, CctvFrame } from "#server/utils/cctv-camera";
+import type { encodeAnnotatedClip } from "#server/utils/clip-encoder";
+import type { EntranceClipInput, EntranceWindowCounter } from "#server/utils/count-entrance-window";
 
 export interface CameraRuntimeEntry {
   id: string;

@@ -5,8 +5,8 @@ import { drizzle } from "drizzle-orm/pglite";
 import { boolean, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import createServerAuth from "../../server/auth.config";
-import { seedDefaultAdmin } from "../../server/utils/seed-admin";
+import createServerAuth from "#server/auth.config";
+import { seedDefaultAdmin } from "#server/utils/seed-admin";
 
 const authUser = pgTable("user", {
   id: text("id").primaryKey(),

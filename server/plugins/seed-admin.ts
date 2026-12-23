@@ -1,6 +1,3 @@
-import { db } from "hub:db";
-import { seedDefaultAdmin } from "../utils/seed-admin";
-
 export default defineNitroPlugin((nitro) => {
   if (import.meta.prerender) return;
 

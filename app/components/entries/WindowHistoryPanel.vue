@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import type { CountingWindowRecord, CountingWindowStatus } from "#shared/types/counter";
-import { MAX_ENTRANCE_WINDOW_COUNT } from "#shared/utils/settings";
 import type { TableColumn } from "@nuxt/ui";
 
 const props = defineProps<{

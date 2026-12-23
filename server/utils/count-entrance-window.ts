@@ -6,15 +6,15 @@ import type {
   DoorwayGeometry,
   VideoProcessingMode,
   VideoResolution,
-} from "../../shared/types/counter";
-import { DEFAULT_COUNTING_CONFIG, MAX_ENTRANCE_WINDOW_COUNT } from "../../shared/utils/settings";
-import type { ClipOverlayMode } from "./clip-encoder";
+} from "#shared/types/counter";
+import { DEFAULT_COUNTING_CONFIG, MAX_ENTRANCE_WINDOW_COUNT } from "#shared/utils/settings";
+import type { ClipOverlayMode } from "#server/utils/clip-encoder";
 import {
   createScoreAnswerSchema,
   noulAnswerSchema,
   pickArgmaxScore,
   throwGeminiDecisionError,
-} from "./decision-answers";
+} from "#server/utils/decision-answers";
 
 const CUSTOMER_CRITERIA = Array.from({ length: MAX_ENTRANCE_WINDOW_COUNT + 1 }, (_, count) =>
   count === 1 ? "1 customer" : `${count} customers`,

@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { CameraViewSide, CountingConfigSummary, DoorwayGeometry } from "../types/counter";
-import { rtspChannelSchema, rtspConnectionSchema } from "./rtsp-url";
+import type { CameraViewSide, CountingConfigSummary, DoorwayGeometry } from "#shared/types/counter";
+import { rtspChannelSchema, rtspConnectionSchema } from "#shared/utils/rtsp-url";
 
 export const CAMERA_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
 export const MAX_CAMERAS = 16;

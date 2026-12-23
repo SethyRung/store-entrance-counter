@@ -1,7 +1,4 @@
 <script setup lang="ts">
-import type { CountingAction } from "#shared/types/counter";
-import { MAX_ENTRANCE_WINDOW_COUNT } from "#shared/utils/settings";
-
 useHead({ title: "Live Monitor — Entrance Counter" });
 
 const toast = useToast();

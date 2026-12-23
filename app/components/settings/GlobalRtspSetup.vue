@@ -1,10 +1,4 @@
 <script setup lang="ts">
-import {
-  rtspChannelSchema,
-  rtspConnectionSchema,
-  type RtspConnection,
-} from "#shared/utils/rtsp-url";
-import { MAX_CAMERAS } from "#shared/utils/settings";
 import type { FormSubmitEvent } from "@nuxt/ui";
 import { z } from "zod";
 

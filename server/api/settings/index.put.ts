@@ -1,7 +1,7 @@
 import { createError, getRequestHeader, readValidatedBody } from "h3";
-import { settingsUpdateSchema } from "../../../shared/utils/settings";
-import { saveAdminSettings } from "../../utils/app-settings";
-import { defineAdminApiHandler } from "../../utils/response";
+import { settingsUpdateSchema } from "#shared/utils/settings";
+import { saveAdminSettings } from "#server/utils/app-settings";
+import { defineAdminApiHandler } from "#server/utils/response";
 
 export default defineAdminApiHandler(async (event, session) => {
   const contentType = getRequestHeader(event, "content-type")?.split(";")[0]?.trim().toLowerCase();

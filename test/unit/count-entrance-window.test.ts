@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createEntranceWindowCounter } from "../../server/utils/count-entrance-window";
+import { createEntranceWindowCounter } from "#server/utils/count-entrance-window";
 
 const { decide } = vi.hoisted(() => ({ decide: vi.fn() }));
 vi.mock("@google/genai", () => ({

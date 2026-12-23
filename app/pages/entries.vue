@@ -1,11 +1,5 @@
 <script setup lang="ts">
 import { parseDate, type DateValue } from "@internationalized/date";
-import type {
-  CountingWindowRecord,
-  CountingWindowsPage,
-  DailyCustomerEntry,
-} from "#shared/types/counter";
-import { isSuccessResponse, type ApiResponse } from "#shared/types/response";
 
 useHead({ title: "Daily Entries — Entrance Counter" });
 

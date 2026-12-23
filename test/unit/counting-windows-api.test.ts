@@ -3,8 +3,8 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createApp, createError, createRouter, toWebHandler } from "h3";
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { countingWindows } from "../../server/db/schema";
-import { ApiResponseCode } from "../../shared/types/response";
+import { countingWindows } from "#server/db/schema";
+import { ApiResponseCode } from "#shared/types/response";
 
 const client = new PGlite();
 const db = drizzle({ client });
@@ -28,7 +28,7 @@ beforeAll(async () => {
   await applyMigration("0001_brainy_steve_rogers.sql");
   await applyMigration("0002_glossy_toro.sql");
   await applyMigration("0003_fair_vulture.sql");
-  const { default: listWindows } = await import("../../server/api/counting-windows/index.get");
+  const { default: listWindows } = await import("#server/api/counting-windows/index.get");
   const router = createRouter().get("/api/counting-windows", listWindows);
   handle = toWebHandler(createApp().use(router));
 });

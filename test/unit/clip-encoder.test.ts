@@ -6,7 +6,7 @@ import {
   encodeAnnotatedClip,
   readJpegDimensions,
   resampleFramesToGrid,
-} from "../../server/utils/clip-encoder";
+} from "#server/utils/clip-encoder";
 
 const execFileAsync = promisify(execFile);
 

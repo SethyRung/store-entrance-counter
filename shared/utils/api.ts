@@ -1,4 +1,4 @@
-import type { ApiResponseCode, ApiResponseError } from "../types/response";
+import type { ApiResponseCode, ApiResponseError } from "#shared/types/response";
 
 export interface ExtractedApiError {
   message: string;

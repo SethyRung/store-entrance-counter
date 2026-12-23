@@ -1,12 +1,5 @@
 <script setup lang="ts">
-import type { ComponentPublicInstance } from "vue";
-import type {
-  CctvCameraStatus,
-  CctvCameraSummary,
-  CctvPreviewFrameEvent,
-  CctvPreviewStatusEvent,
-  CctvStatus,
-} from "#shared/types/counter";
+import type { CctvStatus } from "#shared/types/counter";
 
 interface TilePreviewState {
   hasFrame: boolean;

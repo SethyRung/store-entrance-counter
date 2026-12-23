@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { db } from "hub:db";
 import { and, eq } from "drizzle-orm";
 import { createError } from "h3";
-import type { CountingConfigSummary } from "../../shared/types/counter";
-import { buildChannelRtspUrl } from "../../shared/utils/rtsp-url";
+import type { CountingConfigSummary } from "#shared/types/counter";
+import { buildChannelRtspUrl } from "#shared/utils/rtsp-url";
 import {
   DEFAULT_COUNTING_CONFIG,
   normalizeCameraMetadata,
@@ -11,15 +11,15 @@ import {
   type AdminSettingsResponse,
   type CameraCountingMetadata,
   type SettingsUpdateInput,
-} from "../../shared/utils/settings";
-import { appSettings } from "../db/schema";
-import { settingsEncryptionKey } from "./cctv-secrets";
+} from "#shared/utils/settings";
+import { appSettings } from "#server/db/schema";
+import { settingsEncryptionKey } from "#server/utils/cctv-secrets";
 import {
   GLOBAL_RTSP_KEY,
   protectSettings,
   revealSettings,
   storedSettingsSchema,
-} from "./settings-data";
+} from "#server/utils/settings-data";
 
 export interface RuntimeAppSettings {
   cameras: Record<string, string>;

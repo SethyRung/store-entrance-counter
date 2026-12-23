@@ -1,6 +1,3 @@
-import type { CctvStatus, CountingAction } from "#shared/types/counter";
-import { isSuccessResponse, type ApiResponse } from "#shared/types/response";
-
 let streamConsumers = 0;
 let statusEventSource: EventSource | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;

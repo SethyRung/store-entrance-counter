@@ -1,10 +1,5 @@
 <script setup lang="ts">
-import type {
-  CctvPreviewFrameEvent,
-  CctvPreviewStatusEvent,
-  CctvStatus,
-} from "#shared/types/counter";
-import { MAX_ENTRANCE_WINDOW_COUNT } from "#shared/utils/settings";
+import type { CctvStatus } from "#shared/types/counter";
 
 const props = defineProps<{
   status: CctvStatus | null;

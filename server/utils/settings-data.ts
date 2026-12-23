@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { CountingConfigSummary } from "../../shared/types/counter";
-import { rtspChannelSchema, rtspConnectionSchema } from "../../shared/utils/rtsp-url";
+import type { CountingConfigSummary } from "#shared/types/counter";
+import { rtspChannelSchema, rtspConnectionSchema } from "#shared/utils/rtsp-url";
 import {
   DEFAULT_COUNTING_CONFIG,
   cameraIdSchema,
@@ -10,9 +10,9 @@ import {
   rtspUrlSchema,
   storedCameraMetadataSchema,
   type CameraCountingMetadata,
-} from "../../shared/utils/settings";
-import type { appSettings } from "../db/schema";
-import { decryptSettingSecret, encryptSettingSecret } from "./cctv-secrets";
+} from "#shared/utils/settings";
+import type { appSettings } from "#server/db/schema";
+import { decryptSettingSecret, encryptSettingSecret } from "#server/utils/cctv-secrets";
 
 const geminiKeyName = "gemini:api-key";
 export const GLOBAL_RTSP_KEY = "cameras:global-rtsp";

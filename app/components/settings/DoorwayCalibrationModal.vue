@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import type { DoorwayArrow, DoorwayBox, DoorwayGeometry } from "#shared/types/counter";
-import { DOORWAY_OVERLAY_COLORS, computeDoorwayOverlayLayout } from "#shared/utils/doorway-overlay";
+import type { DoorwayGeometry } from "#shared/types/counter";
 
 const props = defineProps<{
   cameraId: string;
