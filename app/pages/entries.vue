@@ -25,12 +25,16 @@ const toDate = ref(formatLocalDate());
 const activePreset = ref<PresetKey | "">("30d");
 
 const entries = ref<DailyCustomerEntry[]>([]);
+const windowPageSize = 10;
 const windows = ref<CountingWindowRecord[]>([]);
+const windowPage = ref(1);
 const windowsTotal = ref(0);
-const windowsHasMore = ref(false);
+const windowFilter = ref<CountingWindowStatus | "all">("all");
+const loadingWindows = ref(false);
 const loading = ref(false);
-const loadingMoreWindows = ref(false);
 const fetchError = ref<string | null>(null);
+const windowsError = ref<string | null>(null);
+let windowRequest = 0;
 
 const modalOpen = ref(false);
 const editingEntry = ref<DailyCustomerEntry | null>(null);
@@ -44,26 +48,24 @@ const cameraLabels = computed(
   () => new Map((status.value?.cameras ?? []).map((cam) => [cam.id, cam.label])),
 );
 
-async function fetchEntries() {
+const dateQuery = computed(() => ({
+  from: fromDate.value || undefined,
+  to: toDate.value || undefined,
+}));
+
+async function fetchEntries(page?: number) {
   if (!isAdmin.value || rangeInvalid.value) return;
   loading.value = true;
   fetchError.value = null;
 
   try {
     const headers = import.meta.server ? useRequestHeaders(["cookie"]) : undefined;
-    const query: Record<string, string> = {};
-    if (fromDate.value) query.from = fromDate.value;
-    if (toDate.value) query.to = toDate.value;
-
-    const [entriesRes, windowsRes] = await Promise.all([
+    const [entriesRes] = await Promise.all([
       $fetch<ApiResponse<DailyCustomerEntry[]>>("/api/customer-entries", {
-        query,
+        query: dateQuery.value,
         headers,
       }),
-      $fetch<ApiResponse<CountingWindowsPage>>("/api/counting-windows", {
-        query: { ...query, limit: "100", offset: "0" },
-        headers,
-      }),
+      fetchWindows(page),
       ...(status.value ? [] : [fetchStatus()]),
     ]);
     if (!isSuccessResponse(entriesRes)) {
@@ -71,11 +73,6 @@ async function fetchEntries() {
       return;
     }
     entries.value = entriesRes.data;
-    if (isSuccessResponse(windowsRes)) {
-      windows.value = windowsRes.data.items;
-      windowsTotal.value = windowsRes.data.total;
-      windowsHasMore.value = windowsRes.data.hasMore;
-    }
   } catch (err) {
     const parsed = extractApiError(err, "Could not load daily entries.");
     if (parsed.statusCode === 403) forbidden.value = true;
@@ -85,33 +82,48 @@ async function fetchEntries() {
   }
 }
 
-async function loadMoreWindows() {
-  if (!isAdmin.value || loadingMoreWindows.value || !windowsHasMore.value) return;
-  loadingMoreWindows.value = true;
+async function fetchWindows(page?: number) {
+  const request = ++windowRequest;
+  const nextPage = page ?? 1;
+  windowsError.value = null;
+  if (page === undefined) {
+    windows.value = [];
+    windowsTotal.value = 0;
+    windowPage.value = 1;
+  }
+  loadingWindows.value = isAdmin.value && !rangeInvalid.value;
+  if (!loadingWindows.value) return;
   try {
-    const query: Record<string, string> = {
-      limit: "100",
-      offset: String(windows.value.length),
-    };
-    if (fromDate.value) query.from = fromDate.value;
-    if (toDate.value) query.to = toDate.value;
-
-    const res = await $fetch<ApiResponse<CountingWindowsPage>>("/api/counting-windows", { query });
+    const headers = import.meta.server ? useRequestHeaders(["cookie"]) : undefined;
+    const res = await $fetch<ApiResponse<CountingWindowsPage>>("/api/counting-windows", {
+      query: {
+        ...dateQuery.value,
+        status: windowFilter.value === "all" ? undefined : windowFilter.value,
+        limit: windowPageSize,
+        offset: (nextPage - 1) * windowPageSize,
+      },
+      headers,
+    });
+    if (request !== windowRequest) return;
     if (isSuccessResponse(res)) {
-      windows.value = [...windows.value, ...res.data.items];
+      const lastPage = Math.max(1, Math.ceil(res.data.total / windowPageSize));
+      if (nextPage > lastPage) {
+        await fetchWindows(lastPage);
+        return;
+      }
+      windowPage.value = nextPage;
+      windows.value = res.data.items;
       windowsTotal.value = res.data.total;
-      windowsHasMore.value = res.data.hasMore;
+    } else {
+      windowsError.value = res.status.message || "Could not load counting windows.";
     }
   } catch (err) {
-    const parsed = extractApiError(err, "Could not load more counting windows.");
-    toast.add({
-      title: "Failed to load more windows",
-      description: parsed.message,
-      color: "error",
-      icon: "i-lucide-circle-alert",
-    });
+    if (request !== windowRequest) return;
+    const parsed = extractApiError(err, "Could not load counting windows.");
+    if (parsed.statusCode === 403) forbidden.value = true;
+    windowsError.value = parsed.message;
   } finally {
-    loadingMoreWindows.value = false;
+    if (request === windowRequest) loadingWindows.value = false;
   }
 }
 
@@ -170,8 +182,9 @@ const [DefineDatePicker, DatePicker] = createReusableTemplate<{
 }>();
 
 watch([fromDate, toDate], () => {
-  if (!rangeInvalid.value) void fetchEntries();
+  void (rangeInvalid.value ? fetchWindows() : fetchEntries());
 });
+watch(windowFilter, () => void fetchWindows());
 
 watch(
   () => route.query.action,
@@ -197,11 +210,11 @@ function openEditModal(entry: DailyCustomerEntry) {
 }
 
 async function handleSaved() {
-  await fetchEntries();
+  await fetchEntries(windowPage.value);
 }
 
 async function handleReload(date: string) {
-  await fetchEntries();
+  await fetchEntries(windowPage.value);
   const updated = existingByDate.value.get(date) ?? null;
   if (updated && editingEntry.value?.date === date) {
     editingEntry.value = updated;
@@ -408,13 +421,15 @@ function exportCsv() {
           <EntriesTablePanel :entries="entries" :loading="loading" @edit="openEditModal" />
 
           <EntriesWindowHistoryPanel
+            v-model:filter="windowFilter"
             :windows="windows"
+            :page="windowPage"
+            :page-size="windowPageSize"
             :total-windows="windowsTotal"
-            :has-more="windowsHasMore"
             :camera-labels="cameraLabels"
-            :loading="loading"
-            :loading-more="loadingMoreWindows"
-            @load-more="loadMoreWindows"
+            :loading="loadingWindows"
+            :error="windowsError"
+            @update:page="fetchWindows"
           />
 
           <EntriesFormModal

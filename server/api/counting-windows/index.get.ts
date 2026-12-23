@@ -1,5 +1,5 @@
 import { db } from "hub:db";
-import { and, desc, gte, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { getValidatedQuery } from "h3";
 import { z } from "zod";
 import type { CountingWindowsPage } from "#shared/types/counter";
@@ -11,6 +11,7 @@ const querySchema = z
   .strictObject({
     from: customerEntryDate.optional(),
     to: customerEntryDate.optional(),
+    status: z.enum(countingWindows.status.enumValues).optional(),
     limit: z.coerce.number().int().min(1).max(500).default(100),
     offset: z.coerce.number().int().min(0).default(0),
   })
@@ -20,12 +21,13 @@ const querySchema = z
   });
 
 export default defineAdminApiHandler(async (event): Promise<CountingWindowsPage> => {
-  const { from, to, limit, offset } = await getValidatedQuery(event, (input) =>
+  const { from, to, status, limit, offset } = await getValidatedQuery(event, (input) =>
     querySchema.parse(input),
   );
   const whereClause = and(
     from ? gte(countingWindows.storeDate, from) : undefined,
     to ? lte(countingWindows.storeDate, to) : undefined,
+    status ? eq(countingWindows.status, status) : undefined,
   );
 
   const [countResult, rows] = await Promise.all([
@@ -37,7 +39,7 @@ export default defineAdminApiHandler(async (event): Promise<CountingWindowsPage>
       .select()
       .from(countingWindows)
       .where(whereClause)
-      .orderBy(desc(countingWindows.windowStart))
+      .orderBy(desc(countingWindows.windowStart), desc(countingWindows.id))
       .limit(limit)
       .offset(offset),
   ]);

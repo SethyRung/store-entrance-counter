@@ -3,20 +3,28 @@ import type { TableColumn } from "@nuxt/ui";
 
 const props = defineProps<{
   windows: CountingWindowRecord[];
+  page: number;
+  pageSize: number;
   totalWindows: number;
-  hasMore: boolean;
   cameraLabels: Map<string, string>;
   loading?: boolean;
-  loadingMore?: boolean;
+  error?: string | null;
 }>();
 
 const emit = defineEmits<{
-  loadMore: [];
+  "update:page": [page: number];
 }>();
 
-const statusFilter = ref<string>("all");
+const filter = defineModel<CountingWindowStatus | "all">("filter", { required: true });
+const visibleRange = computed(() => {
+  const offset = (props.page - 1) * props.pageSize;
+  const first = formatNumber(offset + 1);
+  return props.windows.length > 1
+    ? `${first}–${formatNumber(offset + props.windows.length)}`
+    : first;
+});
 
-const statusItems = [
+const statusItems: { label: string; value: CountingWindowStatus | "all" }[] = [
   { label: "All statuses", value: "all" },
   { label: "Scored", value: "scored" },
   { label: "Scoring", value: "scoring" },
@@ -24,11 +32,6 @@ const statusItems = [
   { label: "Dropped", value: "dropped" },
   { label: "Error", value: "error" },
 ];
-
-const filteredWindows = computed(() => {
-  if (statusFilter.value === "all") return props.windows;
-  return props.windows.filter((win) => win.status === statusFilter.value);
-});
 
 const columns: TableColumn<CountingWindowRecord>[] = [
   { accessorKey: "windowStart", header: "Window" },
@@ -68,26 +71,33 @@ function topProbabilities(probs: Record<string, number> | null) {
     <template #header>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 class="text-base font-semibold text-highlighted">Scored Clip Windows</h2>
-          <p class="text-xs text-muted">
-            {{
-              totalWindows === 0
-                ? "Automated 5–60s entrance window metadata (video clips are discarded after scoring)."
-                : `Showing ${windows.length} of ${totalWindows} window${totalWindows === 1 ? "" : "s"} in date range (clips discarded after scoring)`
-            }}
+          <h2 class="text-base font-semibold text-highlighted">Counting Windows</h2>
+          <p class="text-xs text-muted" role="status">
+            <template v-if="loading">Loading windows…</template>
+            <template v-else-if="windows.length">
+              Showing {{ visibleRange }} of {{ formatNumber(totalWindows) }} matching windows
+            </template>
+            <template v-else>0 matching windows</template>
           </p>
         </div>
 
-        <USelect v-model="statusFilter" :items="statusItems" size="sm" class="w-40" />
+        <USelect
+          v-model="filter"
+          :items="statusItems"
+          aria-label="Filter counting windows"
+          size="sm"
+          class="w-40"
+        />
       </div>
     </template>
 
+    <UAlert v-if="error" color="error" variant="subtle" :title="error" class="mb-4" />
     <UTable
-      :data="filteredWindows"
+      :data="windows"
       :columns="columns"
       :loading="loading"
       :get-row-id="rowId"
-      empty="No automated clip windows recorded for this date range."
+      empty="No matching windows."
       class="w-full"
     >
       <template #windowStart-cell="{ row }">
@@ -175,15 +185,27 @@ function topProbabilities(probs: Record<string, number> | null) {
       </template>
     </UTable>
 
-    <div v-if="hasMore" class="mt-4 flex justify-center border-t border-default pt-4">
-      <UButton
-        icon="i-lucide-chevron-down"
-        label="Load more windows"
-        color="neutral"
-        variant="outline"
-        size="sm"
-        :loading="loadingMore"
-        @click="emit('loadMore')"
+    <div
+      v-if="totalWindows > pageSize"
+      class="mt-4 flex justify-center border-t border-default pt-4"
+    >
+      <UPagination
+        as="nav"
+        aria-label="Counting window pages"
+        :page="page"
+        :items-per-page="pageSize"
+        :total="totalWindows"
+        :sibling-count="2"
+        :show-controls="false"
+        show-edges
+        size="md"
+        :disabled="loading"
+        :ui="{
+          list: 'flex-wrap justify-center',
+          item: 'size-8 justify-center rounded-md sm:size-9',
+          ellipsis: 'size-8 justify-center rounded-md sm:size-9',
+        }"
+        @update:page="emit('update:page', $event)"
       />
     </div>
   </UCard>

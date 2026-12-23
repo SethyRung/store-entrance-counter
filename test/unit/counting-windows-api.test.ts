@@ -50,8 +50,8 @@ function request(query = "") {
   return handle(new Request(`http://localhost/api/counting-windows${query}`));
 }
 
-function windowFixture(id: string, status: typeof countingWindows.$inferSelect.status) {
-  const windowStart = new Date(Date.UTC(2026, 11, 20, 10));
+function windowFixture(id: string, status: typeof countingWindows.$inferSelect.status, hour = 10) {
+  const windowStart = new Date(Date.UTC(2026, 11, 20, hour));
   return {
     id,
     status,
@@ -162,10 +162,26 @@ it("validates query parameters and enforces admin access", async () => {
   expect((await request("?from=2026-12-21&to=2026-12-20")).status).toBe(400);
   expect((await request("?limit=0")).status).toBe(400);
   expect((await request("?offset=-1")).status).toBe(400);
+  expect((await request("?status=invalid")).status).toBe(400);
   expect((await request("?extra=1")).status).toBe(400);
 
   requireUserSession.mockRejectedValueOnce(createError({ statusCode: 403 }));
   expect((await request()).status).toBe(403);
+});
+
+it("filters the entire date range before counting matches and paginating", async () => {
+  await db
+    .insert(countingWindows)
+    .values([
+      windowFixture("older-error", "error", 8),
+      windowFixture("older-skip", "skipped", 9),
+      windowFixture("recent-error", "error", 10),
+      { ...windowFixture("over-limit", "scored", 11), overLimit: true },
+      windowFixture("recent-scored", "scored", 12),
+    ]);
+
+  const page = await (await request("?status=error&limit=1&offset=1")).json();
+  expect(page.data).toMatchObject({ items: [{ id: "older-error" }], total: 2, hasMore: false });
 });
 
 it("commits scoring and its daily increment together and applies each window once", async () => {
