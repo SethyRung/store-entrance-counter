@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { CountingConfigSummary } from "#shared/types/counter";
+import type { CameraCountingMetadata } from "#shared/utils/settings";
 
-defineProps<{
+const props = defineProps<{
+  cameras: readonly Pick<CameraCountingMetadata, "referenceImage">[];
   hasGeminiApiKey: boolean;
   disabled?: boolean;
 }>();
@@ -9,11 +11,12 @@ defineProps<{
 const geminiApiKey = defineModel<string>("geminiApiKey", { required: true });
 const clearGeminiApiKey = defineModel<boolean>("clearGeminiApiKey", { required: true });
 const counting = defineModel<CountingConfigSummary>("counting", { required: true });
+const tokenEstimate = computed(() => estimateCountingTokens(counting.value, props.cameras));
 
 const showApiKey = ref(false);
 
 const resolutionItems: { label: string; value: VideoResolution }[] = [
-  { label: "Low (faster & lower token cost)", value: "low" },
+  { label: "Low", value: "low" },
   { label: "Medium (sharper doorway detail)", value: "medium" },
 ];
 
@@ -233,6 +236,49 @@ function onToggleClear(value: boolean | "indeterminate") {
             class="w-full"
           />
         </UFormField>
+      </div>
+
+      <div class="mt-5 space-y-2 border-t border-default pt-4">
+        <h3 class="text-sm font-medium text-highlighted">Estimated Gemini usage and cost</h3>
+        <p v-if="!cameras.length" class="text-sm text-muted">
+          Enable a configured camera for entrance counting to see an estimate.
+        </p>
+        <p v-else-if="!tokenEstimate" class="text-sm text-muted">
+          Enter valid counting settings to see an estimate.
+        </p>
+        <template v-else>
+          <dl class="flex flex-wrap gap-x-8 gap-y-2 text-sm">
+            <div>
+              <dt class="text-muted">Per window</dt>
+              <dd class="font-semibold text-highlighted">
+                ≈{{ formatCompact(tokenEstimate.perWindow) }} tokens
+                <span class="font-normal text-muted">
+                  · ≈{{ formatEstimatedCountingCost(tokenEstimate.perWindow) }}
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt class="text-muted">Per hour of continuous counting</dt>
+              <dd class="font-semibold text-highlighted">
+                ≈{{ formatCompact(tokenEstimate.perHour) }} tokens
+                <span class="font-normal text-muted">
+                  · ≈{{ formatEstimatedCountingCost(tokenEstimate.perHour) }}
+                </span>
+              </dd>
+            </div>
+          </dl>
+          <p class="text-xs text-muted">
+            Gemini Decision 2 costs {{ formatEstimatedCountingCost(1_000_000) }} per 1M input tokens
+            in USD on the paid tier.
+            <a href="https://aistudio.google.com/docs/pricing#gemini-decision-2" class="underline"
+              >Google pricing</a
+            >
+          </p>
+          <p class="text-xs text-muted">
+            Assumes static sampling at 1 FPS, including overlap, prompts, and reference images. Auto
+            and Agentic usage may vary.
+          </p>
+        </template>
       </div>
     </UCard>
   </div>

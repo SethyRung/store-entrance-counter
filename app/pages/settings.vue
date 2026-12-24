@@ -33,6 +33,16 @@ const formState = reactive<SettingsFormState>({
   cameras: [],
 });
 
+const countingCameras = computed(() =>
+  formState.cameras.filter(
+    (cam) =>
+      cam.enabledForCounting &&
+      (cam.hasUrl ||
+        cam.useGlobalChannel !== undefined ||
+        rtspUrlSchema.safeParse(cam.rtspUrl).success),
+  ),
+);
+
 const serverSettings = ref<AdminSettingsResponse | null>(null);
 const loading = ref(false);
 const saving = ref(false);
@@ -417,6 +427,7 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm("Leave with unsaved sett
                   v-model:gemini-api-key="formState.geminiApiKey"
                   v-model:clear-gemini-api-key="formState.clearGeminiApiKey"
                   v-model:counting="formState.counting"
+                  :cameras="countingCameras"
                   :has-gemini-api-key="serverSettings.hasGeminiApiKey"
                   :disabled="saving"
                 />
