@@ -206,8 +206,8 @@ function onToggleClear(value: boolean | "indeterminate") {
 
         <UFormField
           name="counting.minEntryConfidence"
-          label="Minimum entry confidence"
-          help="Ignore borderline detections below this has_entry probability (e.g. 0.70 filters boundary echoes)."
+          label="Minimum crossing confidence"
+          help="Apply the same confidence threshold to walk-ins and walk-outs."
         >
           <UInputNumber
             v-model="counting.minEntryConfidence"

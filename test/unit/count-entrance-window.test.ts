@@ -50,6 +50,12 @@ const baseInput = {
   ],
 };
 
+const noExits = {
+  has_exit: { type: "noul", noul: 0.05, confidence: 0.95 },
+  exit_count: { type: "score", confidence: 0.9, probabilities: { "0": 0.9 } },
+  exit_over_limit: { type: "noul", noul: 0.01, confidence: 0.99 },
+};
+
 it("returns undefined countWindow when Gemini API key is missing", () => {
   expect(createEntranceWindowCounter({}).countWindow).toBeUndefined();
   expect(createEntranceWindowCounter({ geminiApiKey: "   " }).countWindow).toBeUndefined();
@@ -58,6 +64,9 @@ it("returns undefined countWindow when Gemini API key is missing", () => {
 it("sends synchronized multi-angle videos, reference image, and doorway metadata to Gemini Decisions", async () => {
   decide.mockResolvedValueOnce({
     answers: {
+      ...noExits,
+      has_exit: { type: "noul", noul: 0.85, confidence: 0.85 },
+      exit_count: { type: "score", confidence: 0.81, probabilities: { "1": 0.81, "2": 0.19 } },
       has_entry: { type: "noul", noul: 0.91, confidence: 0.91 },
       over_limit: { type: "noul", noul: 0.02, confidence: 0.98 },
       entry_count: {
@@ -76,6 +85,9 @@ it("sends synchronized multi-angle videos, reference image, and doorway metadata
     hasEntryConfidence: 0.91,
     entryCount: 2,
     entryCountConfidence: 0.84,
+    exitCount: 1,
+    exitCountConfidence: 0.81,
+    exitOverLimit: false,
     overLimit: false,
     overLimitConfidence: 0.98,
     probabilities: { "1": 0.14, "2": 0.82, "3": 0.04 },
@@ -87,9 +99,7 @@ it("sends synchronized multi-angle videos, reference image, and doorway metadata
   expect(requestBody.input).toEqual([
     {
       type: "text",
-      text: expect.stringContaining(
-        "Do NOT count anyone who already crossed the doorway during [CONTEXT]",
-      ),
+      text: expect.stringContaining("exclude crossings completed there"),
     },
     {
       type: "text",
@@ -124,13 +134,24 @@ it("sends synchronized multi-angle videos, reference image, and doorway metadata
       processing: "auto",
     },
   ]);
-  expect(Object.keys(requestBody.questions)).toEqual(["has_entry", "entry_count", "over_limit"]);
+  expect(Object.keys(requestBody.questions)).toEqual([
+    "has_entry",
+    "entry_count",
+    "over_limit",
+    "has_exit",
+    "exit_count",
+    "exit_over_limit",
+  ]);
   expect(requestBody.questions.entry_count.criteria).toHaveLength(31);
+  expect(requestBody.questions.exit_count.criteria).toHaveLength(31);
 });
 
 it("filters borderline entries below minEntryConfidence while preserving raw probabilities", async () => {
   decide.mockResolvedValueOnce({
     answers: {
+      ...noExits,
+      has_exit: { type: "noul", noul: 0.6, confidence: 0.6 },
+      exit_count: { type: "score", confidence: 0.9, probabilities: { "1": 0.9 } },
       has_entry: { type: "noul", noul: 0.61, confidence: 0.61 },
       over_limit: { type: "noul", noul: 0.01, confidence: 0.99 },
       entry_count: {
@@ -147,6 +168,9 @@ it("filters borderline entries below minEntryConfidence while preserving raw pro
     hasEntryConfidence: 0.61,
     entryCount: 0,
     entryCountConfidence: 0.93,
+    exitCount: 0,
+    exitCountConfidence: 0.9,
+    exitOverLimit: false,
     overLimit: false,
     overLimitConfidence: 0.99,
     probabilities: { "0": 0.37, "1": 0.6 },
@@ -156,6 +180,7 @@ it("filters borderline entries below minEntryConfidence while preserving raw pro
 it("accurately describes box-only fallback clips without claiming an IN arrow is on video", async () => {
   decide.mockResolvedValueOnce({
     answers: {
+      ...noExits,
       has_entry: { type: "noul", noul: 0.1, confidence: 0.9 },
       over_limit: { type: "noul", noul: 0.01, confidence: 0.99 },
       entry_count: { type: "score", confidence: 0.92, probabilities: { "0": 0.95 } },
@@ -183,6 +208,7 @@ it("accurately describes box-only fallback clips without claiming an IN arrow is
 it("handles over_limit windows without requiring entry_count", async () => {
   decide.mockResolvedValueOnce({
     answers: {
+      ...noExits,
       has_entry: { type: "noul", noul: 0.99, confidence: 0.99 },
       over_limit: { type: "noul", noul: 0.87, confidence: 0.87 },
     },
@@ -194,9 +220,74 @@ it("handles over_limit windows without requiring entry_count", async () => {
     hasEntryConfidence: 0.99,
     entryCount: null,
     entryCountConfidence: null,
+    exitCount: 0,
+    exitCountConfidence: 0.9,
+    exitOverLimit: false,
     overLimit: true,
     overLimitConfidence: 0.87,
     probabilities: null,
+  });
+});
+
+it("keeps the walk-in count when walk-outs exceed the scoring limit", async () => {
+  decide.mockResolvedValueOnce({
+    answers: {
+      has_entry: { type: "noul", noul: 0.99, confidence: 0.99 },
+      over_limit: { type: "noul", noul: 0.01, confidence: 0.99 },
+      entry_count: { type: "score", confidence: 0.9, probabilities: { "3": 0.9 } },
+      has_exit: { type: "noul", noul: 0.99, confidence: 0.99 },
+      exit_over_limit: { type: "noul", noul: 0.9, confidence: 0.9 },
+    },
+  });
+
+  const { countWindow } = createEntranceWindowCounter({ geminiApiKey: "test-key" });
+  expect(await countWindow!(baseInput)).toMatchObject({
+    entryCount: 3,
+    overLimit: false,
+    exitCount: null,
+    exitOverLimit: true,
+  });
+});
+
+it.each(["has_exit", "exit_over_limit", "exit_count"])(
+  "keeps a valid walk-in count when %s is missing",
+  async (missingAnswer) => {
+    decide.mockResolvedValueOnce({
+      answers: {
+        ...noExits,
+        has_entry: { type: "noul", noul: 0.99, confidence: 0.99 },
+        over_limit: { type: "noul", noul: 0.01, confidence: 0.99 },
+        entry_count: { type: "score", confidence: 0.9, probabilities: { "3": 0.9 } },
+        has_exit: { type: "noul", noul: 0.99, confidence: 0.99 },
+        [missingAnswer]: undefined,
+      },
+    });
+
+    const { countWindow } = createEntranceWindowCounter({ geminiApiKey: "test-key" });
+    expect(await countWindow!(baseInput)).toMatchObject({
+      entryCount: 3,
+      exitCount: null,
+      errorMessage: "Gemini did not return a valid walk-out count.",
+    });
+  },
+);
+
+it("accepts no-crossing decisions without count scores", async () => {
+  decide.mockResolvedValueOnce({
+    answers: {
+      has_entry: { type: "noul", noul: 0.01, confidence: 0.99 },
+      over_limit: { type: "noul", noul: 0.01, confidence: 0.99 },
+      has_exit: noExits.has_exit,
+      exit_over_limit: noExits.exit_over_limit,
+    },
+  });
+
+  const { countWindow } = createEntranceWindowCounter({ geminiApiKey: "test-key" });
+  expect(await countWindow!(baseInput)).toMatchObject({
+    entryCount: 0,
+    exitCount: 0,
+    entryCountConfidence: null,
+    exitCountConfidence: null,
   });
 });
 

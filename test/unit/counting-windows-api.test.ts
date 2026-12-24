@@ -30,6 +30,9 @@ beforeAll(async () => {
   await applyMigration("0002_glossy_toro.sql");
   await applyMigration("0003_fair_vulture.sql");
   await applyMigration("0004_window_correction.sql");
+  await client.exec('ALTER TABLE "counting_windows" ADD COLUMN "exit_count" integer');
+  await applyMigration("0005_walk_out_counts.sql");
+  await applyMigration("0005_walk_out_counts.sql");
   ({ completeCountingWindow } = await import("#server/utils/counting-windows"));
   const { default: listWindows } = await import("#server/api/counting-windows/index.get");
   const { default: correctWindow } =

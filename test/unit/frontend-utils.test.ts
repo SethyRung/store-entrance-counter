@@ -6,6 +6,7 @@ import {
   formatCompact,
   formatLocalDate,
   formatPercent,
+  formatWindowTraffic,
   shiftLocalDate,
 } from "~/utils/format";
 import { ApiResponseCode } from "#shared/types/response";
@@ -72,6 +73,32 @@ describe("extractApiError", () => {
 });
 
 describe("format utilities", () => {
+  it("formats unknown, over-limit, and corrected traffic separately", () => {
+    const window = {
+      entryCount: 0,
+      exitCount: null,
+      overLimit: false,
+      exitOverLimit: false,
+      correction: null,
+    };
+    expect(formatWindowTraffic(window)).toBe("0 in · — out");
+    expect(formatWindowTraffic({ ...window, exitOverLimit: true })).toBe("0 in · >30 out");
+    expect(
+      formatWindowTraffic({
+        ...window,
+        exitOverLimit: true,
+        correction: {
+          entries: 0,
+          exits: 1234,
+          alreadyIncluded: false,
+          reason: "Checked recorder",
+          reviewedAt: "2026-12-20T12:00:00Z",
+          reviewedBy: "u1",
+        },
+      }),
+    ).toBe("0 in · 1,234 out");
+  });
+
   it("formats local calendar dates without shifting", () => {
     const sample = new Date(2026, 11, 20, 23, 55, 0);
     expect(formatLocalDate(sample)).toBe("2026-12-20");

@@ -69,6 +69,9 @@ export function createWindowRecord(fields: WindowBaseFields): CountingWindowReco
     hasEntryConfidence: null,
     entryCount: null,
     entryCountConfidence: null,
+    exitCount: null,
+    exitCountConfidence: null,
+    exitOverLimit: null,
     overLimit: null,
     overLimitConfidence: null,
     probabilities: null,
@@ -238,10 +241,13 @@ export class WindowScoringQueue {
         hasEntryConfidence: result.hasEntryConfidence,
         entryCount: result.entryCount,
         entryCountConfidence: result.entryCountConfidence,
+        exitCount: result.exitCount,
+        exitCountConfidence: result.exitCountConfidence,
+        exitOverLimit: result.exitOverLimit,
         overLimit: result.overLimit,
         overLimitConfidence: result.overLimitConfidence,
         probabilities: result.probabilities,
-        errorMessage: null,
+        errorMessage: result.errorMessage ?? null,
         completedAt,
       };
       if (this.options.persistWindow) {
@@ -251,7 +257,10 @@ export class WindowScoringQueue {
           this.options.onTodayIncremented(job.storeDate, saved.dailyTotal);
       }
 
-      this.options.onWindowSettled({ ...initialRecord, ...scoredPatch }, false);
+      this.options.onWindowSettled(
+        { ...initialRecord, ...scoredPatch },
+        Boolean(result.errorMessage),
+      );
     } catch (error) {
       job.captured.length = 0;
       if (job.signal.aborted || this.#closed) {

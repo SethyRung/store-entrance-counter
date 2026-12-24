@@ -1,4 +1,5 @@
-import type { DailyCustomerEntry } from "#shared/types/counter";
+import type { CountingWindowRecord, DailyCustomerEntry } from "#shared/types/counter";
+import { MAX_ENTRANCE_WINDOW_COUNT } from "#shared/utils/settings";
 
 const relativeUnits: [Intl.RelativeTimeFormatUnit, number][] = [
   ["year", 31536000],
@@ -15,6 +16,29 @@ export function formatCompact(n: number): string {
 
 export function formatNumber(n: number): string {
   return new Intl.NumberFormat("en-US").format(n);
+}
+
+export function formatWindowTraffic(
+  window: Pick<
+    CountingWindowRecord,
+    "entryCount" | "exitCount" | "overLimit" | "exitOverLimit" | "correction"
+  >,
+): string {
+  const entries = window.entryCount ?? window.correction?.entries;
+  const exits = window.exitCount ?? window.correction?.exits;
+  const walkIns =
+    entries != null
+      ? formatNumber(entries)
+      : window.overLimit
+        ? `>${MAX_ENTRANCE_WINDOW_COUNT}`
+        : "—";
+  const walkOuts =
+    exits != null
+      ? formatNumber(exits)
+      : window.exitOverLimit
+        ? `>${MAX_ENTRANCE_WINDOW_COUNT}`
+        : "—";
+  return `${walkIns} in · ${walkOuts} out`;
 }
 
 export function formatRelativeTime(iso: string | null | undefined, now = Date.now()): string {

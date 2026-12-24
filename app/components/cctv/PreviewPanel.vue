@@ -216,11 +216,7 @@ onMounted(connectStream);
         <UIcon name="i-lucide-users" class="size-3.5 text-primary" />
         <span class="text-muted">Last window:</span>
         <span class="font-semibold tabular-nums text-highlighted">
-          {{
-            latestWindow.overLimit
-              ? `>${MAX_ENTRANCE_WINDOW_COUNT}`
-              : `+${latestWindow.entryCount ?? 0}`
-          }}
+          {{ formatWindowTraffic(latestWindow) }}
         </span>
       </div>
     </div>

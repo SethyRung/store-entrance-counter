@@ -15,6 +15,9 @@ const defaultDecision: EntranceWindowDecisionResult = {
   hasEntryConfidence: 0.92,
   entryCount: 3,
   entryCountConfidence: 0.88,
+  exitCount: 1,
+  exitCountConfidence: 0.9,
+  exitOverLimit: false,
   overLimit: false,
   overLimitConfidence: 0.99,
   probabilities: { "3": 0.88, "2": 0.12 },
@@ -127,7 +130,7 @@ it("captures synchronized windows, lets in-flight jobs finish on pause, aborts o
     state: "paused",
     todayEntries: 7,
     queue: { active: 0, pending: 0 },
-    latestWindow: { status: "scored", entryCount: 3 },
+    latestWindow: { status: "scored", entryCount: 3, exitCount: 1 },
   });
 
   await vi.advanceTimersByTimeAsync(6000);

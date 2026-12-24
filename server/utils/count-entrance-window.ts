@@ -20,7 +20,7 @@ const CUSTOMER_CRITERIA = Array.from({ length: MAX_ENTRANCE_WINDOW_COUNT + 1 }, 
   count === 1 ? "1 customer" : `${count} customers`,
 );
 
-const entryScoreSchema = createScoreAnswerSchema(CUSTOMER_CRITERIA.length);
+const crossingScoreSchema = createScoreAnswerSchema(CUSTOMER_CRITERIA.length);
 
 export interface EntranceClipInput {
   cameraId: string;
@@ -45,13 +45,17 @@ export interface EntranceWindowDecisionInput {
 }
 
 export interface EntranceWindowDecisionResult {
-  hasEntry: boolean;
-  hasEntryConfidence: number;
+  hasEntry: boolean | null;
+  hasEntryConfidence: number | null;
   entryCount: number | null;
   entryCountConfidence: number | null;
-  overLimit: boolean;
-  overLimitConfidence: number;
+  exitCount: number | null;
+  exitCountConfidence: number | null;
+  exitOverLimit: boolean | null;
+  overLimit: boolean | null;
+  overLimitConfidence: number | null;
   probabilities: Record<string, number> | null;
+  errorMessage?: string;
 }
 
 export interface EntranceWindowCounter {
@@ -111,22 +115,17 @@ async function countEntranceWindow(
 
   const overlapRule =
     windowInput.overlapSec > 0
-      ? `Each clip begins with ${windowInput.overlapSec}s of context labeled [CONTEXT], followed by ${windowInput.clipDurationSec}s labeled [COUNT] (${windowInput.windowStartIso} to ${windowInput.windowEndIso}). Do NOT count anyone who already crossed the doorway during [CONTEXT] or who is already inside the store when [COUNT] begins—even if they are still walking away from the doorway toward the counter. Count a customer ONLY if they newly finish crossing from outside to inside through the marked doorway during [COUNT].`
+      ? `Each clip begins with ${windowInput.overlapSec}s labeled [CONTEXT], followed by ${windowInput.clipDurationSec}s labeled [COUNT] (${windowInput.windowStartIso} to ${windowInput.windowEndIso}). Use [CONTEXT] to establish movement and exclude crossings completed there. A crossing that starts in [CONTEXT] and finishes in [COUNT] belongs to [COUNT].`
       : `Each clip covers the counting window ${windowInput.windowStartIso} to ${windowInput.windowEndIso} (${windowInput.clipDurationSec}s, labeled [COUNT]).`;
-
-  const hasAnySvgArrow = windowInput.clips.some((clip) => clip.overlayMode === "svg");
-  const directionRule = hasAnySvgArrow
-    ? "Use each camera's DOOR box, IN arrow (on video/reference image), and notes to judge inward crossings. Do not count people merely walking past outside, standing in the doorway without entering, or exiting outward."
-    : "Use each camera's DOOR box, reference image, coordinates, and notes to judge inward crossings. Do not count people merely walking past outside, standing in the doorway without entering, or exiting outward.";
 
   const inputBlocks: Decisions.DecisionInputContent[] = [
     {
       type: "text",
       text: [
-        `You are counting walk-in customers entering a single physical store entrance captured simultaneously from ${windowInput.clips.length} synchronized camera angle(s).`,
-        "All camera clips below show the SAME doorway at the SAME time. Correlate people visible across multiple angles so each customer entering is counted ONCE across all cameras combined.",
+        `Count customer crossings in both directions through one store doorway from ${windowInput.clips.length} synchronized camera angle(s).`,
+        "All clips show the SAME doorway at the SAME time. Match the same person and crossing across camera angles and count that crossing once.",
         overlapRule,
-        directionRule,
+        "Use each camera's doorway box, IN arrow wherever available, reference image, and notes. A walk-in completes a crossing from outside to inside in the direction of the IN arrow. A walk-out completes a crossing from inside to outside in the opposite direction. Count only completed crossings during [COUNT]. Ignore people passing by, lingering in the doorway, or walking away after a crossing that already finished.",
       ].join(" "),
     },
   ];
@@ -172,12 +171,27 @@ async function countEntranceWindow(
           entry_count: {
             type: "score",
             instructions:
-              "How many distinct customers finished walking INTO the store through the marked doorway across all camera angles combined during the COUNT window?",
+              "How many customer walk-ins finished crossing INTO the store through the marked doorway during [COUNT], counting each crossing once across all angles?",
             criteria: CUSTOMER_CRITERIA,
           },
           over_limit: {
             type: "noul",
-            instructions: `Did more than ${MAX_ENTRANCE_WINDOW_COUNT} distinct customers finish walking INTO the store during the COUNT window?`,
+            instructions: `Did more than ${MAX_ENTRANCE_WINDOW_COUNT} customer walk-ins finish crossing INTO the store during [COUNT]?`,
+          },
+          has_exit: {
+            type: "noul",
+            instructions:
+              "Did at least one customer finish walking OUT OF the store through the marked doorway during [COUNT]?",
+          },
+          exit_count: {
+            type: "score",
+            instructions:
+              "How many customer walk-outs finished crossing OUT OF the store through the marked doorway during [COUNT], counting each crossing once across all angles?",
+            criteria: CUSTOMER_CRITERIA,
+          },
+          exit_over_limit: {
+            type: "noul",
+            instructions: `Did more than ${MAX_ENTRANCE_WINDOW_COUNT} customer walk-outs finish crossing OUT OF the store during [COUNT]?`,
           },
         },
       },
@@ -196,51 +210,71 @@ async function countEntranceWindow(
   }
 
   const answers = response.answers ?? {};
-  const hasEntryParsed = noulAnswerSchema.safeParse(answers.has_entry);
-  const overLimitParsed = noulAnswerSchema.safeParse(answers.over_limit);
-  if (!hasEntryParsed.success || !overLimitParsed.success) {
+  const threshold = windowInput.minEntryConfidence ?? DEFAULT_COUNTING_CONFIG.minEntryConfidence;
+  const entry = parseCrossings(answers, "entry", threshold);
+  const exit = parseCrossings(answers, "exit", threshold);
+  if (!entry && !exit) {
     throw createError({
       statusCode: 502,
-      statusMessage: "Gemini did not return valid entrance decision flags.",
+      statusMessage: "Gemini did not return valid crossing counts.",
     });
   }
 
-  const threshold = windowInput.minEntryConfidence ?? DEFAULT_COUNTING_CONFIG.minEntryConfidence;
-  const hasEntry = hasEntryParsed.data.noul >= threshold;
-  const overLimit = overLimitParsed.data.noul > 0.5;
+  const missingDirection = !entry ? "walk-in" : !exit ? "walk-out" : null;
+  return {
+    hasEntry: entry?.hasCrossing ?? null,
+    hasEntryConfidence: entry?.presenceConfidence ?? null,
+    entryCount: entry?.count ?? null,
+    entryCountConfidence: entry?.countConfidence ?? null,
+    exitCount: exit?.count ?? null,
+    exitCountConfidence: exit?.countConfidence ?? null,
+    exitOverLimit: exit?.overLimit ?? null,
+    overLimit: entry?.overLimit ?? null,
+    overLimitConfidence: entry?.overLimitConfidence ?? null,
+    probabilities: entry?.probabilities ?? null,
+    ...(missingDirection && {
+      errorMessage: `Gemini did not return a valid ${missingDirection} count.`,
+    }),
+  };
+}
 
-  if (overLimit) {
+function parseCrossings(
+  answers: NonNullable<Decisions.CreateDecisionResponse["answers"]>,
+  direction: "entry" | "exit",
+  threshold: number,
+) {
+  const presence = noulAnswerSchema.safeParse(answers[`has_${direction}`]);
+  const limit = noulAnswerSchema.safeParse(
+    answers[direction === "entry" ? "over_limit" : "exit_over_limit"],
+  );
+  if (!presence.success || !limit.success) return null;
+
+  const hasCrossing = presence.data.noul >= threshold;
+  const flags = {
+    hasCrossing,
+    presenceConfidence: presence.data.confidence,
+    overLimit: limit.data.noul > 0.5,
+    overLimitConfidence: limit.data.confidence,
+  };
+  if (flags.overLimit) {
     return {
-      hasEntry,
-      hasEntryConfidence: hasEntryParsed.data.confidence,
-      entryCount: null,
-      entryCountConfidence: null,
-      overLimit: true,
-      overLimitConfidence: overLimitParsed.data.confidence,
+      ...flags,
+      count: null,
+      countConfidence: null,
       probabilities: null,
     };
   }
 
-  const entryParsed = entryScoreSchema.safeParse(answers.entry_count);
-  if (!entryParsed.success) {
-    throw createError({
-      statusCode: 502,
-      statusMessage: "Gemini did not return a valid entrance walk-in count.",
-    });
+  const score = crossingScoreSchema.safeParse(answers[`${direction}_count`]);
+  if (!score.success) {
+    return hasCrossing ? null : { ...flags, count: 0, countConfidence: null, probabilities: null };
   }
 
-  const { level, normalized } = pickArgmaxScore(
-    entryParsed.data.probabilities,
-    CUSTOMER_CRITERIA.length,
-  );
-
+  const { level, normalized } = pickArgmaxScore(score.data.probabilities, CUSTOMER_CRITERIA.length);
   return {
-    hasEntry,
-    hasEntryConfidence: hasEntryParsed.data.confidence,
-    entryCount: hasEntry ? level : 0,
-    entryCountConfidence: entryParsed.data.confidence,
-    overLimit: false,
-    overLimitConfidence: overLimitParsed.data.confidence,
+    ...flags,
+    count: hasCrossing ? level : 0,
+    countConfidence: score.data.confidence,
     probabilities: normalized,
   };
 }

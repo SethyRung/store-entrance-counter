@@ -39,6 +39,7 @@ export interface CountingConfigSummary {
 
 export interface CountingWindowCorrection {
   entries: number;
+  exits?: number;
   reason: string;
   alreadyIncluded: boolean;
   reviewedAt: string;
@@ -57,6 +58,9 @@ export interface CountingWindowRecord {
   hasEntryConfidence: number | null;
   entryCount: number | null;
   entryCountConfidence: number | null;
+  exitCount: number | null;
+  exitCountConfidence: number | null;
+  exitOverLimit: boolean | null;
   overLimit: boolean | null;
   overLimitConfidence: number | null;
   probabilities: Record<string, number> | null;

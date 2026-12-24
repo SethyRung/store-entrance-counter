@@ -10,13 +10,13 @@ it("estimates synchronized camera clips and reference images once per counting w
   const calibratedCamera = { referenceImage: "data:image/jpeg;base64,AA==" };
   const estimate = estimateCountingTokens(DEFAULT_COUNTING_CONFIG, [camera, calibratedCamera]);
 
-  expect(estimate).toEqual({ perWindow: 5360, perHour: 643200 });
+  expect(estimate).toEqual({ perWindow: 5560, perHour: 667200 });
   expect(
     estimateCountingTokens(
       { ...DEFAULT_COUNTING_CONFIG, clipOverlapSec: 0, clipFps: 5, videoResolution: "medium" },
       [camera, calibratedCamera],
     ),
-  ).toEqual({ perWindow: 5080, perHour: 609600 });
+  ).toEqual({ perWindow: 5280, perHour: 633600 });
 });
 
 it("uses the window duration as the request cadence and rejects invalid settings", () => {
@@ -24,7 +24,7 @@ it("uses the window duration as the request cadence and rejects invalid settings
   expect(estimateCountingTokens(DEFAULT_COUNTING_CONFIG, [])).toEqual({ perWindow: 0, perHour: 0 });
   expect(
     estimateCountingTokens({ ...DEFAULT_COUNTING_CONFIG, clipDurationSec: 15 }, [camera]),
-  ).toEqual({ perWindow: 1690, perHour: 405600 });
+  ).toEqual({ perWindow: 1890, perHour: 453600 });
   expect(
     estimateCountingTokens({ ...DEFAULT_COUNTING_CONFIG, clipDurationSec: 0 }, [camera]),
   ).toBeNull();

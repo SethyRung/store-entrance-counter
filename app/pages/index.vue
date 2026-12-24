@@ -58,13 +58,7 @@ const metrics = computed(() => {
     ? `Timezone: ${current.config.storeTimezone}`
     : "Store-local daily walk-ins";
 
-  const windowValue = win
-    ? win.status === "scored"
-      ? win.overLimit
-        ? `>${MAX_ENTRANCE_WINDOW_COUNT}`
-        : `+${win.entryCount ?? 0}`
-      : win.status
-    : "—";
+  const windowValue = win ? (win.status === "scored" ? formatWindowTraffic(win) : win.status) : "—";
   const windowHint = win
     ? `${formatClockTime(win.windowStart)}–${formatClockTime(win.windowEnd)} · ${win.cameraIds.length} angle(s)`
     : current?.state === "running"
@@ -90,7 +84,9 @@ const metrics = computed(() => {
       value: windowValue,
       hint: windowHint,
       icon: "i-lucide-users",
-      warn: Boolean(current?.countError || win?.overLimit || win?.status === "error"),
+      warn: Boolean(
+        current?.countError || win?.overLimit || win?.exitOverLimit || win?.status === "error",
+      ),
     },
     {
       label: "Worker State",

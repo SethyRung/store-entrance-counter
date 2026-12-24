@@ -6,6 +6,7 @@ import { once } from "node:events";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CctvCamera } from "#server/utils/cctv-camera";
 import { CctvWorker, type CountingSession } from "#server/utils/cctv-worker";
+import type { EntranceWindowCounter } from "#server/utils/count-entrance-window";
 import type { CameraRuntimeEntry } from "#server/utils/scoring-queue";
 import { ApiResponseCode } from "#shared/types/response";
 import { CAMERA_ID_PATTERN, DEFAULT_COUNTING_CONFIG } from "#shared/utils/settings";
@@ -552,12 +553,15 @@ describe("CctvWorker.reload", () => {
         },
       ],
     ]);
-    let counter: { countWindow?: () => Promise<any> } = {
+    let counter: EntranceWindowCounter = {
       countWindow: async () => ({
         hasEntry: true,
         hasEntryConfidence: 0.9,
         entryCount: 2,
         entryCountConfidence: 0.9,
+        exitCount: 0,
+        exitCountConfidence: 0.9,
+        exitOverLimit: false,
         overLimit: false,
         overLimitConfidence: 0.99,
         probabilities: { "2": 0.9 },

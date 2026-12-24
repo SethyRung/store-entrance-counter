@@ -23,7 +23,7 @@ export function estimateCountingTokens(
   // Gemini's static baseline samples at 1 FPS with 70 tokens per Low or Medium frame.
   const videoTokens = cameras.length * framesPerClip * 70;
   const referenceTokens = cameras.filter((camera) => camera.referenceImage).length * 280;
-  const estimatedTextTokens = 400 + cameras.length * 100;
+  const estimatedTextTokens = 600 + cameras.length * 100;
   const perWindow = videoTokens + referenceTokens + estimatedTextTokens;
 
   return { perWindow, perHour: Math.round((perWindow * 3600) / clipDurationSec) };
