@@ -35,18 +35,18 @@ Repeat this for each camera that will contribute to the count.
 4. Click **Apply Calibration**. In **Doorway description (sent to Gemini)**, describe where the doorway appears and which screen direction means entering. For example, “The glass doorway is at the upper right. People enter by moving diagonally down and left onto the café floor.”
 5. Click **Save Settings**. Recalibrate if the camera moves or its view changes.
 
-## Start counting walk-ins
+## Count walk-ins and walk-outs
 
 1. In **Settings → Counting & AI**, save a **Gemini API key** and set the **Store timezone**. Daily totals roll over at midnight in that timezone. The default 30-second clip window is a starting point.
 2. Open **Live Monitor**. Select a camera under **Configured Cameras** and check **Camera Preview**. Click **Connect** if the preview is disconnected.
-3. Click **Start** under **Entrance Group Controls**. The app sends synchronized clips, calibration images, and doorway descriptions to Gemini and uses the angles together to count people crossing into the store. Allow one clip window plus processing time for the first result.
+3. Click **Start** under **Entrance Group Controls**. The app sends synchronized clips, calibration images, and doorway descriptions to Gemini and counts crossings in both directions. Allow one clip window plus processing time for the first result.
 4. Watch **Today's Walk-Ins** for the daily total and **Window Telemetry** for the latest result or scoring error. Use **Pause** to suspend new counting windows, **Resume** to continue, or **Stop** to end the session. Queued windows can still finish after a pause.
 
 ## Review or correct daily totals
 
 - Open **Daily Entries** and choose a date range with the presets or **From** and **To**.
 - Review **Counting Windows** to see which cameras contributed and how each window scored. Use the status filter to search the full date range.
-- Select **Review queue** to find skipped, dropped, and over-limit windows. Choose **Review**, enter the confirmed walk-ins and a reason, then save. Select **Already included in the daily total** if a previous edit accounted for those walk-ins.
+- Select **Review queue** to find skipped, dropped, and over-limit windows. Choose **Review**, fill in the missing walk-in or walk-out counts you can confirm, enter a reason, then save. Select **Already included in the daily total** if a previous edit accounted for those walk-ins.
 - Click **Log Entries** to enter a confirmed total, or edit an existing day. Check the **Store local date** and click **Save Total**. This replaces the total for that day. Future automated counts for the same date are added to it.
 - Click **Export CSV** to download the daily totals in the selected date range.
 

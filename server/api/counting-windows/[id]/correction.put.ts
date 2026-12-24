@@ -6,7 +6,11 @@ import { countingWindows } from "#server/db/schema";
 import { getActiveCctvWorker } from "#server/utils/cctv-worker";
 import { correctCountingWindow } from "#server/utils/counting-windows";
 import { defineAdminApiHandler } from "#server/utils/response";
-import { countingWindowCorrectionSchema } from "#shared/utils/counting-window-review";
+import {
+  countingWindowCorrectionSchema,
+  isCountingWindowReviewable,
+  requiresWalkOutCorrection,
+} from "#shared/utils/counting-window-review";
 
 const params = z.object({ id: z.uuid() });
 
@@ -34,7 +38,15 @@ export default defineAdminApiHandler(async (event, session) => {
   }
 
   const [window] = await db
-    .select({ correction: countingWindows.correction })
+    .select({
+      correction: countingWindows.correction,
+      status: countingWindows.status,
+      entryCount: countingWindows.entryCount,
+      exitCount: countingWindows.exitCount,
+      overLimit: countingWindows.overLimit,
+      exitOverLimit: countingWindows.exitOverLimit,
+      errorMessage: countingWindows.errorMessage,
+    })
     .from(countingWindows)
     .where(eq(countingWindows.id, id));
   if (!window) {
@@ -44,10 +56,31 @@ export default defineAdminApiHandler(async (event, session) => {
   if (
     existing?.reviewedBy === correction.reviewedBy &&
     existing.entries === correction.entries &&
+    existing.exits === correction.exits &&
     existing.reason === correction.reason &&
     existing.alreadyIncluded === correction.alreadyIncluded
   ) {
     return existing;
+  }
+  if (isCountingWindowReviewable(window)) {
+    if (requiresWalkOutCorrection(window) && correction.exits === undefined) {
+      throw createError({ statusCode: 400, statusMessage: "Enter the confirmed walk-out count." });
+    }
+    if (
+      window.entryCount !== null &&
+      (correction.entries !== window.entryCount || correction.alreadyIncluded)
+    ) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: "This window already has a walk-in count.",
+      });
+    }
+    if (window.exitCount !== null && correction.exits !== undefined) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: "This window already has a walk-out count.",
+      });
+    }
   }
   throw createError({
     statusCode: 409,

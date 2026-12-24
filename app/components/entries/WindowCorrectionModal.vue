@@ -9,9 +9,18 @@ type CorrectionInput = Omit<CountingWindowCorrection, "reviewedAt" | "reviewedBy
 
 const formId = useId();
 const toast = useToast();
-const state = reactive<Partial<CorrectionInput>>({ reason: "", alreadyIncluded: false });
+const state = reactive<Partial<CorrectionInput>>({
+  entries: props.window.entryCount ?? undefined,
+  reason: "",
+  alreadyIncluded: false,
+});
 const saving = ref(false);
 const error = ref("");
+const needsWalkOuts = computed(() => requiresWalkOutCorrection(props.window));
+const schema = countingWindowCorrectionSchema.refine(
+  (input) => !needsWalkOuts.value || input.exits !== undefined,
+  { path: ["exits"], message: "Enter the confirmed walk-out count." },
+);
 
 async function save(event: FormSubmitEvent<CorrectionInput>) {
   if (saving.value) return;
@@ -47,20 +56,35 @@ async function save(event: FormSubmitEvent<CorrectionInput>) {
     @update:open="!$event && emit('close')"
   >
     <template #body>
-      <UForm
-        :id="formId"
-        :schema="countingWindowCorrectionSchema"
-        :state="state"
-        class="space-y-4"
-        @submit="save"
-      >
-        <UFormField name="entries" label="Confirmed walk-ins" required>
+      <UForm :id="formId" :schema="schema" :state="state" class="space-y-4" @submit="save">
+        <UFormField
+          v-if="window.entryCount === null"
+          name="entries"
+          label="Confirmed walk-ins"
+          required
+        >
           <UInputNumber
             v-model="state.entries"
             :min="0"
             :step="1"
             :disabled="saving"
             class="w-full"
+          />
+        </UFormField>
+        <UFormField
+          v-if="window.exitCount === null"
+          name="exits"
+          label="Confirmed walk-outs"
+          :required="needsWalkOuts"
+          :help="needsWalkOuts ? undefined : 'Leave blank if the walk-outs are unknown.'"
+        >
+          <UInputNumber
+            :model-value="state.exits"
+            :min="0"
+            :step="1"
+            :disabled="saving"
+            class="w-full"
+            @update:model-value="state.exits = $event ?? undefined"
           />
         </UFormField>
         <UFormField name="reason" label="Reason for correction" required>
@@ -73,6 +97,7 @@ async function save(event: FormSubmitEvent<CorrectionInput>) {
           />
         </UFormField>
         <UCheckbox
+          v-if="window.entryCount === null"
           v-model="state.alreadyIncluded"
           label="Already included in the daily total"
           description="Select this if a previous daily total edit already counted these walk-ins."

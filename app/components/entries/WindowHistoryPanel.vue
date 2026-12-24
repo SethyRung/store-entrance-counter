@@ -45,6 +45,11 @@ const columns: TableColumn<CountingWindowRecord>[] = [
     header: "Walk-Ins",
     meta: { class: { th: "text-right", td: "text-right" } },
   },
+  {
+    accessorKey: "exitCount",
+    header: "Walk-Outs",
+    meta: { class: { th: "text-right", td: "text-right" } },
+  },
   { accessorKey: "probabilities", header: "Confidence & Distribution" },
 ];
 
@@ -71,6 +76,11 @@ function topProbabilities(probs: Record<string, number> | null) {
     .filter(([, value]) => value > 0.005)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 3);
+}
+
+function formatWalkOuts(window: CountingWindowRecord) {
+  const count = window.exitCount ?? window.correction?.exits;
+  return count == null ? "—" : formatNumber(count);
 }
 </script>
 
@@ -164,7 +174,10 @@ function topProbabilities(probs: Record<string, number> | null) {
 
       <template #entryCount-cell="{ row }">
         <div class="flex items-center justify-end gap-1.5">
-          <span v-if="row.original.correction" class="font-semibold tabular-nums text-highlighted">
+          <span
+            v-if="row.original.correction && row.original.entryCount === null"
+            class="font-semibold tabular-nums text-highlighted"
+          >
             {{ formatNumber(row.original.correction.entries) }}
           </span>
           <UTooltip
@@ -179,15 +192,32 @@ function topProbabilities(probs: Record<string, number> | null) {
             />
           </UTooltip>
           <span v-else class="font-semibold tabular-nums text-highlighted">
-            {{ row.original.status === "scored" ? `+${row.original.entryCount ?? 0}` : "—" }}
+            {{
+              row.original.entryCount === null ? "—" : `+${formatNumber(row.original.entryCount)}`
+            }}
           </span>
         </div>
+      </template>
+
+      <template #exitCount-cell="{ row }">
+        <UBadge
+          v-if="row.original.exitOverLimit && row.original.correction?.exits === undefined"
+          color="warning"
+          variant="subtle"
+          size="sm"
+          :label="`>${MAX_ENTRANCE_WINDOW_COUNT}`"
+        />
+        <span v-else class="font-semibold tabular-nums text-highlighted">
+          {{ formatWalkOuts(row.original) }}
+        </span>
       </template>
 
       <template #probabilities-cell="{ row }">
         <div v-if="row.original.correction" class="max-w-64 space-y-1 text-xs text-muted">
           <p class="wrap-break-word">{{ row.original.correction.reason }}</p>
-          <p v-if="row.original.correction.alreadyIncluded">Already included in the daily total</p>
+          <p v-if="row.original.correction.alreadyIncluded && row.original.entryCount === null">
+            Already included in the daily total
+          </p>
         </div>
         <div v-else-if="row.original.status === 'scored'" class="space-y-1">
           <div class="flex flex-wrap items-center gap-2 text-xs text-muted">
@@ -195,7 +225,10 @@ function topProbabilities(probs: Record<string, number> | null) {
               Entry flag: {{ formatPercent(row.original.hasEntryConfidence) }}
             </span>
             <span v-if="row.original.entryCountConfidence !== null">
-              Count: {{ formatPercent(row.original.entryCountConfidence) }}
+              Walk-ins: {{ formatPercent(row.original.entryCountConfidence) }}
+            </span>
+            <span v-if="row.original.exitCountConfidence !== null">
+              Walk-outs: {{ formatPercent(row.original.exitCountConfidence) }}
             </span>
           </div>
           <div class="flex flex-wrap gap-1">

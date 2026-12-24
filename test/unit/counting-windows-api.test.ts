@@ -276,3 +276,32 @@ it("records a correction once, keeps its reason, and removes the window from the
   const history = await (await request("?status=dropped")).json();
   expect(history.data.items).toMatchObject([{ id: dropped, correction: first.data }]);
 });
+
+it("fills missing directions and keeps scored counts in partial windows", async () => {
+  const missingEntries = crypto.randomUUID();
+  const missingExits = crypto.randomUUID();
+  const bothOverLimit = crypto.randomUUID();
+  await db.insert(countingWindows).values([
+    { ...windowFixture(missingEntries, "scored"), overLimit: true, exitCount: 2 },
+    {
+      ...windowFixture(missingExits, "scored", 11),
+      entryCount: 0,
+      errorMessage: "Gemini did not return a valid walk-out count.",
+    },
+    { ...windowFixture(bothOverLimit, "scored", 12), overLimit: true, exitOverLimit: true },
+  ]);
+  expect((await (await request("?status=needs-review")).json()).data.total).toBe(3);
+
+  const correction = { entries: 7, reason: "Checked recorder", alreadyIncluded: false };
+  expect((await correct(missingEntries, { ...correction, exits: 22 })).status).toBe(400);
+  expect((await correct(missingEntries, correction)).status).toBe(200);
+
+  expect((await correct(missingExits, { ...correction, entries: 0 })).status).toBe(400);
+  expect((await correct(missingExits, { ...correction, entries: 0, exits: 2 })).status).toBe(200);
+  expect((await correct(bothOverLimit, { ...correction, entries: 31 })).status).toBe(400);
+  expect((await correct(bothOverLimit, { ...correction, entries: 31, exits: 32 })).status).toBe(
+    200,
+  );
+  expect(await db.select().from(dailyCustomerCounts)).toMatchObject([{ entries: 38 }]);
+  expect((await (await request("?status=needs-review")).json()).data.total).toBe(0);
+});

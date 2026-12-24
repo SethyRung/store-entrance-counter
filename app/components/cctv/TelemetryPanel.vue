@@ -13,8 +13,9 @@ const confidenceBars = computed(() => {
   return [
     { label: "Has entry", value: latest.value.hasEntryConfidence },
     { label: "Walk-in count", value: latest.value.entryCountConfidence },
+    { label: "Walk-out count", value: latest.value.exitCountConfidence },
     {
-      label: `Over limit (>${MAX_ENTRANCE_WINDOW_COUNT})`,
+      label: `Walk-ins over limit (>${MAX_ENTRANCE_WINDOW_COUNT})`,
       value: latest.value.overLimitConfidence,
     },
   ];
@@ -23,12 +24,21 @@ const confidenceBars = computed(() => {
 const windowSummary = computed(() => {
   const win = latest.value;
   if (!win) return "No window yet";
-  if (win.status === "scored") {
-    return win.overLimit
-      ? `>${MAX_ENTRANCE_WINDOW_COUNT} walk-ins`
-      : `+${win.entryCount ?? 0} walk-ins`;
-  }
-  return win.status;
+  return win.status === "scored" ? formatWindowTraffic(win) : win.status;
+});
+
+const reviewNotice = computed(() => {
+  const window = latest.value;
+  if (!window || window.status !== "scored" || !isCountingWindowReviewable(window)) return null;
+  if (window.errorMessage) return window.errorMessage;
+
+  const direction =
+    window.overLimit && window.exitOverLimit
+      ? "Walk-ins and walk-outs"
+      : window.overLimit
+        ? "Walk-ins"
+        : "Walk-outs";
+  return `${direction} exceeded the limit of ${MAX_ENTRANCE_WINDOW_COUNT}`;
 });
 
 const rows = computed(() => {
@@ -105,15 +115,15 @@ const rows = computed(() => {
       </dl>
 
       <UAlert
-        v-if="latest?.overLimit"
+        v-if="reviewNotice"
         color="warning"
         variant="subtle"
         icon="i-lucide-triangle-alert"
-        :title="`Over ${MAX_ENTRANCE_WINDOW_COUNT} walk-ins detected`"
+        :title="reviewNotice"
         description="Open the review queue in Daily Entries to confirm the count."
       />
 
-      <p v-if="latest?.errorMessage" class="text-xs text-error">
+      <p v-else-if="latest?.errorMessage" class="text-xs text-error">
         {{ latest.errorMessage }}
       </p>
 
