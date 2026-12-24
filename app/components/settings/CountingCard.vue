@@ -160,6 +160,21 @@ function onToggleClear(value: boolean | "indeterminate") {
         </UFormField>
 
         <UFormField
+          name="counting.storeCapacity"
+          label="Store capacity (customers)"
+          help="Set how many customers the store can handle at once. Leave blank to hide utilization."
+        >
+          <UInputNumber
+            :model-value="counting.storeCapacity ?? undefined"
+            :min="1"
+            :step="1"
+            :disabled="disabled"
+            class="w-full"
+            @update:model-value="counting.storeCapacity = $event ?? null"
+          />
+        </UFormField>
+
+        <UFormField
           name="counting.clipDurationSec"
           label="Clip window duration (seconds)"
           help="5 to 60 seconds per scored window (30s recommended to reduce boundary splits)."

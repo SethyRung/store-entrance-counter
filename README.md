@@ -37,10 +37,11 @@ Repeat this for each camera that will contribute to the count.
 
 ## Count walk-ins and walk-outs
 
-1. In **Settings → Counting & AI**, save a **Gemini API key** and set the **Store timezone**. Daily totals roll over at midnight in that timezone. The default 30-second clip window is a starting point.
+1. In **Settings → Counting & AI**, save a **Gemini API key**, set the **Store timezone**, and enter the **Store capacity** to display utilization. Daily totals roll over at midnight in the store timezone.
 2. Open **Live Monitor**. Select a camera under **Configured Cameras** and check **Camera Preview**. Click **Connect** if the preview is disconnected.
 3. Click **Start** under **Entrance Group Controls**. The app sends synchronized clips, calibration images, and doorway descriptions to Gemini and counts crossings in both directions. Allow one clip window plus processing time for the first result.
-4. Watch **Today's Walk-Ins** for the daily total and **Window Telemetry** for the latest result or scoring error. Use **Pause** to suspend new counting windows, **Resume** to continue, or **Stop** to end the session. Queued windows can still finish after a pause.
+4. **Live Monitor** shows today's walk-ins, walk-outs, and estimated customers inside. The estimate starts from zero each store-local day, uses windows with counts in both directions, and never goes below zero. Start counting while the store is empty for the closest estimate.
+5. Use **Pause** to suspend new counting windows, **Resume** to continue, or **Stop** to end the session. Queued windows can still finish after a pause.
 
 ## Review or correct daily totals
 

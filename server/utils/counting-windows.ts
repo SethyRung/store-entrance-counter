@@ -21,6 +21,40 @@ export const pendingWindowReview = and(
   ),
 );
 
+export async function getDailyTraffic(storeDate: string) {
+  const entries = sql`coalesce(${countingWindows.entryCount}, (${countingWindows.correction}->>'entries')::integer)`;
+  const exits = sql`coalesce(${countingWindows.exitCount}, (${countingWindows.correction}->>'exits')::integer)`;
+  const delta = sql`${entries} - ${exits}`;
+  const balances = db.$with("daily_balances").as(
+    db
+      .select({
+        exits: exits.as("exits"),
+        delta: delta.as("delta"),
+        balance: sql`sum(${delta}) over (
+          order by ${countingWindows.windowStart}, ${countingWindows.id}
+          rows between unbounded preceding and current row
+        )`.as("balance"),
+      })
+      .from(countingWindows)
+      .where(eq(countingWindows.storeDate, storeDate)),
+  );
+  const [traffic] = await db
+    .with(balances)
+    .select({
+      exits: sql`sum(${balances.exits})`.mapWith(Number),
+      // Subtracting the lowest deficit floors occupancy at zero after each window.
+      estimatedOccupancy: sql`sum(${balances.delta}) - least(0, min(${balances.balance}))`.mapWith(
+        Number,
+      ),
+    })
+    .from(balances);
+
+  return {
+    exits: traffic?.exits ?? null,
+    estimatedOccupancy: traffic?.estimatedOccupancy ?? null,
+  };
+}
+
 async function applyWindowEntries(
   id: string,
   eligible: SQL | undefined,

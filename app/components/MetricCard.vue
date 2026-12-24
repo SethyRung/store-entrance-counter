@@ -2,7 +2,7 @@
 defineProps<{
   label: string;
   value: string;
-  hint: string;
+  hint?: string;
   icon: string;
   badge?: {
     label: string;
@@ -38,7 +38,9 @@ defineProps<{
       </div>
     </div>
 
-    <p class="mt-3 text-xs" :class="warn ? 'text-warning' : 'text-muted'">
+    <slot />
+
+    <p v-if="hint" class="mt-3 text-xs" :class="warn ? 'text-warning' : 'text-muted'">
       {{ hint }}
     </p>
   </UCard>

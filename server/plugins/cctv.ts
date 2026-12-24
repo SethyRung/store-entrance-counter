@@ -88,6 +88,7 @@ export default defineNitroPlugin((nitro) => {
       },
       complete: completeCountingWindow,
       getDailyTotal: (storeDate) => getDailyCustomerEntryCount(storeDate),
+      getDailyTraffic,
     },
     load: async () => {
       await db

@@ -23,6 +23,11 @@ export type ScoredWindowPatch = CountingWindowPatch & {
   entryCount: number | null;
 };
 
+export interface DailyTraffic {
+  exits: number | null;
+  estimatedOccupancy: number | null;
+}
+
 export interface WindowPersistence {
   create: (row: CountingWindowRecord) => Promise<void>;
   update: (id: string, patch: CountingWindowPatch) => Promise<void>;
@@ -31,6 +36,7 @@ export interface WindowPersistence {
     patch: ScoredWindowPatch,
   ) => Promise<{ dailyTotal: number | null } | undefined>;
   getDailyTotal: (storeDate: string) => Promise<number | null>;
+  getDailyTraffic: (storeDate: string) => Promise<DailyTraffic>;
 }
 
 export interface CapturedCameraFrames {

@@ -57,7 +57,7 @@ it("stores camera URLs and the Gemini key outside the readable settings alongsid
   expect(record.value).toEqual({
     cameraIds: ["entrance"],
     cameraMetadata,
-    counting,
+    counting: { ...counting, storeCapacity: null },
   });
   expect(JSON.stringify(record)).not.toContain("example-gemini-key");
   expect(revealSettings(record, key)).toEqual(input);

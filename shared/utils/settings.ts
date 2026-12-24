@@ -11,6 +11,7 @@ export const MAX_CLIP_DURATION_SEC = 60;
 
 export const DEFAULT_COUNTING_CONFIG: CountingConfigSummary = {
   storeTimezone: "UTC",
+  storeCapacity: null,
   clipDurationSec: 30,
   clipOverlapSec: 1.5,
   clipFps: 3,
@@ -91,6 +92,7 @@ export const referenceImageSchema = z
 export const countingConfigSchema = z
   .strictObject({
     storeTimezone: storeTimezoneSchema,
+    storeCapacity: z.int32().positive("Enter a capacity of at least 1.").nullable().default(null),
     clipDurationSec: z
       .number()
       .int("Clip duration must be a whole number.")

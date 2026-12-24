@@ -13,6 +13,7 @@ vi.mock("hub:db", () => ({ db }));
 
 let handle: ReturnType<typeof toWebHandler>;
 let completeCountingWindow: typeof import("#server/utils/counting-windows").completeCountingWindow;
+let getDailyTraffic: typeof import("#server/utils/counting-windows").getDailyTraffic;
 
 async function applyMigration(filename: string) {
   const path = new URL(`../../server/db/migrations/postgresql/${filename}`, import.meta.url);
@@ -33,7 +34,7 @@ beforeAll(async () => {
   await client.exec('ALTER TABLE "counting_windows" ADD COLUMN "exit_count" integer');
   await applyMigration("0005_walk_out_counts.sql");
   await applyMigration("0005_walk_out_counts.sql");
-  ({ completeCountingWindow } = await import("#server/utils/counting-windows"));
+  ({ completeCountingWindow, getDailyTraffic } = await import("#server/utils/counting-windows"));
   const { default: listWindows } = await import("#server/api/counting-windows/index.get");
   const { default: correctWindow } =
     await import("#server/api/counting-windows/[id]/correction.put");
@@ -277,7 +278,52 @@ it("records a correction once, keeps its reason, and removes the window from the
   expect(history.data.items).toMatchObject([{ id: dropped, correction: first.data }]);
 });
 
+it("estimates occupancy from paired counts and adds reviewed walk-outs without counting walk-ins twice", async () => {
+  const date = "2026-12-20";
+  const overLimit = crypto.randomUUID();
+  await db.insert(countingWindows).values([
+    { ...windowFixture("legacy", "scored"), entryCount: 20 },
+    windowFixture("first", "scoring"),
+    windowFixture(overLimit, "scoring", 11),
+    {
+      ...windowFixture("another-day", "scored"),
+      storeDate: "2026-12-21",
+      entryCount: 1,
+      exitCount: 5,
+    },
+  ]);
+  const completedAt = "2026-12-20T11:01:00.000Z";
+  expect(await getDailyTraffic(date)).toEqual({ exits: null, estimatedOccupancy: null });
+
+  await completeCountingWindow("first", { entryCount: 8, exitCount: 3, completedAt });
+  await completeCountingWindow(overLimit, {
+    entryCount: 2,
+    exitCount: null,
+    exitOverLimit: true,
+    completedAt,
+  });
+
+  expect(await getDailyTraffic(date)).toEqual({ exits: 3, estimatedOccupancy: 5 });
+  expect(await getDailyTraffic("2026-12-21")).toEqual({ exits: 5, estimatedOccupancy: 0 });
+  const queue = await (await request("?status=needs-review")).json();
+  expect(queue.data.items).toMatchObject([{ id: overLimit, entryCount: 2, exitOverLimit: true }]);
+
+  const correction = { entries: 2, reason: "Checked recorder", alreadyIncluded: false };
+  expect((await correct(overLimit, correction)).status).toBe(400);
+  expect((await correct(overLimit, { ...correction, entries: 99, exits: 35 })).status).toBe(400);
+  expect(
+    (await correct(overLimit, { ...correction, alreadyIncluded: true, exits: 35 })).status,
+  ).toBe(400);
+  await Promise.all([
+    correct(overLimit, { ...correction, exits: 35 }),
+    correct(overLimit, { ...correction, exits: 35 }),
+  ]).then((responses) => expect(responses.map((res) => res.status)).toEqual([200, 200]));
+  expect(await getDailyTraffic(date)).toEqual({ exits: 38, estimatedOccupancy: 0 });
+  expect(await db.select().from(dailyCustomerCounts)).toMatchObject([{ entries: 10 }]);
+});
+
 it("fills missing directions and keeps scored counts in partial windows", async () => {
+  const date = "2026-12-20";
   const missingEntries = crypto.randomUUID();
   const missingExits = crypto.randomUUID();
   const bothOverLimit = crypto.randomUUID();
@@ -290,11 +336,13 @@ it("fills missing directions and keeps scored counts in partial windows", async 
     },
     { ...windowFixture(bothOverLimit, "scored", 12), overLimit: true, exitOverLimit: true },
   ]);
+  expect(await getDailyTraffic(date)).toEqual({ exits: 2, estimatedOccupancy: null });
   expect((await (await request("?status=needs-review")).json()).data.total).toBe(3);
 
   const correction = { entries: 7, reason: "Checked recorder", alreadyIncluded: false };
   expect((await correct(missingEntries, { ...correction, exits: 22 })).status).toBe(400);
   expect((await correct(missingEntries, correction)).status).toBe(200);
+  expect(await getDailyTraffic(date)).toEqual({ exits: 2, estimatedOccupancy: 5 });
 
   expect((await correct(missingExits, { ...correction, entries: 0 })).status).toBe(400);
   expect((await correct(missingExits, { ...correction, entries: 0, exits: 2 })).status).toBe(200);
@@ -302,6 +350,17 @@ it("fills missing directions and keeps scored counts in partial windows", async 
   expect((await correct(bothOverLimit, { ...correction, entries: 31, exits: 32 })).status).toBe(
     200,
   );
+  expect(await getDailyTraffic(date)).toEqual({ exits: 36, estimatedOccupancy: 2 });
   expect(await db.select().from(dailyCustomerCounts)).toMatchObject([{ entries: 38 }]);
   expect((await (await request("?status=needs-review")).json()).data.total).toBe(0);
+});
+
+it("floors occupancy after each window in capture order", async () => {
+  await db.insert(countingWindows).values([
+    { ...windowFixture("fourth", "scored", 13), entryCount: 3, exitCount: 0 },
+    { ...windowFixture("first", "scored", 8), entryCount: 0, exitCount: 8 },
+    { ...windowFixture("third", "scored", 12), entryCount: 0, exitCount: 6 },
+    { ...windowFixture("second", "scored", 11), entryCount: 4, exitCount: 0 },
+  ]);
+  expect(await getDailyTraffic("2026-12-20")).toEqual({ exits: 14, estimatedOccupancy: 3 });
 });

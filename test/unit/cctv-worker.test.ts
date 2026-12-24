@@ -48,6 +48,8 @@ function createMemoryPersistence(initialToday = 0) {
   const created: CountingWindowRecord[] = [];
   const updated: Array<{ id: string; patch: Record<string, unknown> }> = [];
   let dailyTotal = initialToday;
+  let exits = 0;
+  let occupancy = 0;
 
   const persistence: WindowPersistence = {
     create: vi.fn(async (row) => {
@@ -59,9 +61,12 @@ function createMemoryPersistence(initialToday = 0) {
     complete: vi.fn(async (id, patch) => {
       updated.push({ id, patch });
       dailyTotal += patch.entryCount ?? 0;
+      exits += patch.exitCount ?? 0;
+      occupancy += (patch.entryCount ?? 0) - (patch.exitCount ?? 0);
       return { dailyTotal };
     }),
     getDailyTotal: vi.fn(async () => dailyTotal),
+    getDailyTraffic: vi.fn(async () => ({ exits, estimatedOccupancy: Math.max(0, occupancy) })),
   };
 
   return { persistence, created, updated };
@@ -129,6 +134,8 @@ it("captures synchronized windows, lets in-flight jobs finish on pause, aborts o
   expect(worker.status()).toMatchObject({
     state: "paused",
     todayEntries: 7,
+    todayExits: 1,
+    estimatedOccupancy: 2,
     queue: { active: 0, pending: 0 },
     latestWindow: { status: "scored", entryCount: 3, exitCount: 1 },
   });
@@ -312,6 +319,7 @@ it("runs async scoring concurrently, guards out-of-order latestWindow, and updat
   expect(worker.status().queue).toEqual({ active: 2, pending: 0 });
   expect(countWindow).toHaveBeenCalledTimes(2);
   expect(persistence.getDailyTotal).toHaveBeenCalledWith("2026-12-21");
+  expect(persistence.getDailyTraffic).toHaveBeenCalledWith("2026-12-21");
 
   resolvers[1]?.({ ...defaultDecision, entryCount: 4 });
   await vi.advanceTimersByTimeAsync(0);

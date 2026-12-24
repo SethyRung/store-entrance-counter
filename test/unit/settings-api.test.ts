@@ -179,6 +179,7 @@ describe("settings API", () => {
     const referenceImage = "data:image/jpeg;base64,/9j/2Q==";
     const counting = {
       storeTimezone: "Asia/Bangkok",
+      storeCapacity: 25,
       clipDurationSec: 30,
       clipOverlapSec: 2,
       clipFps: 4,
@@ -473,6 +474,16 @@ describe("settings API", () => {
         await putRequest({
           version: 1,
           counting: { ...DEFAULT_COUNTING_CONFIG, minEntryConfidence: 0.4 },
+          cameras: [],
+        })
+      ).status,
+    ).toBe(400);
+
+    expect(
+      (
+        await putRequest({
+          version: 1,
+          counting: { ...DEFAULT_COUNTING_CONFIG, storeCapacity: 0 },
           cameras: [],
         })
       ).status,

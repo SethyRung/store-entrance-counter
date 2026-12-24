@@ -57,6 +57,7 @@ const metrics = computed(() => {
   const todayHint = current?.config
     ? `Timezone: ${current.config.storeTimezone}`
     : "Store-local daily walk-ins";
+  const todayExits = current?.todayExits ?? null;
 
   const windowValue = win ? (win.status === "scored" ? formatWindowTraffic(win) : win.status) : "—";
   const windowHint = win
@@ -78,6 +79,12 @@ const metrics = computed(() => {
       value: todayValue,
       hint: todayHint,
       icon: "i-lucide-door-open",
+    },
+    {
+      label: "Today's Walk-Outs",
+      value: todayExits === null ? "—" : formatNumber(todayExits),
+      hint: "Store-local daily walk-outs",
+      icon: "i-lucide-log-out",
     },
     {
       label: "Last Window",
@@ -161,7 +168,11 @@ async function handleControl(action: CountingAction) {
             :title="error"
           />
 
-          <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <CctvOccupancyCard
+              :occupancy="status?.estimatedOccupancy ?? null"
+              :capacity="status?.config.storeCapacity ?? null"
+            />
             <MetricCard v-for="item in metrics" :key="item.label" v-bind="item" />
           </div>
 

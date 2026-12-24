@@ -29,6 +29,7 @@ export interface DoorwayGeometry {
 
 export interface CountingConfigSummary {
   storeTimezone: string;
+  storeCapacity: number | null;
   clipDurationSec: number;
   clipOverlapSec: number;
   clipFps: number;
@@ -109,6 +110,8 @@ export interface CctvStatus {
   };
   latestWindow: CountingWindowRecord | null;
   todayEntries: number | null;
+  todayExits: number | null;
+  estimatedOccupancy: number | null;
   countError: boolean;
 }
 

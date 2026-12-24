@@ -31,9 +31,11 @@ export default defineAdminApiHandler(async (event, session) => {
   };
   const applied = await correctCountingWindow(id, correction);
   if (applied) {
+    const worker = getActiveCctvWorker();
     if (applied.dailyTotal !== null) {
-      getActiveCctvWorker()?.notifyDailyEntryUpdated(applied.storeDate, applied.dailyTotal);
+      worker?.notifyDailyEntryUpdated(applied.storeDate, applied.dailyTotal);
     }
+    await worker?.refreshDailyTraffic(applied.storeDate);
     return correction;
   }
 

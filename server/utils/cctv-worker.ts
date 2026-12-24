@@ -21,6 +21,7 @@ import {
   WindowScoringQueue,
   type CameraRuntimeEntry,
   type CapturedCameraFrames,
+  type DailyTraffic,
   type WindowPersistence,
 } from "#server/utils/scoring-queue";
 
@@ -74,6 +75,8 @@ export class CctvWorker {
   #latestWindow: CountingWindowRecord | null = null;
   #todayStoreDate = "";
   #todayEntries: number | null = null;
+  #todayTraffic: DailyTraffic | null = null;
+  #trafficRequest = 0;
   #countError = false;
   #queue: WindowScoringQueue;
   #commands = Promise.resolve();
@@ -88,19 +91,13 @@ export class CctvWorker {
       getCounter: () => this.options.counter,
       persistWindow: options.persistWindow,
       onWindowSettled: (record, hasError) => {
+        if (record.status === "scored") void this.refreshDailyTraffic(record.storeDate);
         if (this.#session?.state === "stopped" || this.#closed) return;
         this.#setLatestWindow(record);
         this.#countError = hasError;
         this.#notifyStatus();
       },
-      onTodayIncremented: (storeDate, total) => {
-        const currentStoreDate = formatStoreDate(new Date(), this.#getConfig().storeTimezone);
-        if (storeDate === currentStoreDate && !this.#closed) {
-          this.#todayStoreDate = currentStoreDate;
-          this.#todayEntries = total;
-          this.#notifyStatus();
-        }
-      },
+      onTodayIncremented: (storeDate, total) => this.notifyDailyEntryUpdated(storeDate, total),
       onQueueChange: () => {
         this.#notifyStatus();
       },
@@ -181,8 +178,23 @@ export class CctvWorker {
     if (this.#closed) return;
     const currentStoreDate = formatStoreDate(new Date(), this.#getConfig().storeTimezone);
     if (date === currentStoreDate) {
-      this.#todayStoreDate = currentStoreDate;
+      if (this.#todayStoreDate !== date) {
+        this.#todayStoreDate = date;
+        this.#todayTraffic = null;
+        void this.refreshDailyTraffic(date);
+      }
       this.#todayEntries = entries;
+      this.#notifyStatus();
+    }
+  }
+
+  async refreshDailyTraffic(storeDate: string) {
+    const persistence = this.options.persistWindow;
+    if (!persistence || this.#closed || storeDate !== this.#todayStoreDate) return;
+    const request = ++this.#trafficRequest;
+    const traffic = await persistence.getDailyTraffic(storeDate).catch(() => null);
+    if (traffic && request === this.#trafficRequest && !this.#closed) {
+      this.#todayTraffic = traffic;
       this.#notifyStatus();
     }
   }
@@ -208,6 +220,8 @@ export class CctvWorker {
       },
       latestWindow: this.#latestWindow,
       todayEntries: this.#todayEntries,
+      todayExits: this.#todayTraffic?.exits ?? null,
+      estimatedOccupancy: this.#todayTraffic?.estimatedOccupancy ?? null,
       countError: this.#countError,
     };
   }
@@ -464,12 +478,24 @@ export class CctvWorker {
     if (!this.options.persistWindow || this.#closed) return;
     const storeDate =
       targetStoreDate ?? formatStoreDate(new Date(), this.#getConfig().storeTimezone);
-    this.#todayStoreDate = storeDate;
+    if (this.#todayStoreDate !== storeDate) {
+      this.#todayStoreDate = storeDate;
+      this.#todayEntries = null;
+      this.#todayTraffic = null;
+    }
+    const previousEntries = this.#todayEntries;
+    const traffic = this.refreshDailyTraffic(storeDate);
     const total = await this.options.persistWindow.getDailyTotal(storeDate).catch(() => null);
-    if (total !== null && !this.#closed) {
+    if (
+      total !== null &&
+      storeDate === this.#todayStoreDate &&
+      this.#todayEntries === previousEntries &&
+      !this.#closed
+    ) {
       this.#todayEntries = total;
       this.#notifyStatus();
     }
+    await traffic;
   }
 
   #tick() {
