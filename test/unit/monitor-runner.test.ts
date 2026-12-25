@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CctvCamera } from "#server/utils/cctv-camera";
-import type { Monitor, MonitorWindow } from "#server/utils/monitor";
+import type { CapturePlan, Monitor, MonitorWindow } from "#server/utils/monitor";
 import { MonitorRunner } from "#server/utils/monitor-runner";
 
 const START = Date.UTC(2026, 11, 20, 10);
@@ -16,7 +16,7 @@ function makeMonitor(overrides: Partial<Monitor> = {}) {
     isReady: () => true,
     cameras: () => [{ id: "cam", label: "Cam", camera }],
     config: () => ({}),
-    capturePlan: () => ({ durationSec: 10, overlapSec: 2, fps: 3 }),
+    capturePlan: (): CapturePlan => ({ kind: "clip", durationSec: 10, overlapSec: 2, fps: 3 }),
     discard: vi.fn(),
     begin: vi.fn(async (window: MonitorWindow) => {
       windows.push(window);
@@ -72,6 +72,31 @@ it("resumes from the current time after a long stall", async () => {
     [0, 10_000],
     [65_000, 75_000],
   ]);
+});
+
+it("captures the latest full-size frame for still plans and skips stale ones", async () => {
+  const { monitor, windows } = makeMonitor({
+    capturePlan: () => ({ kind: "still", intervalSec: 30 }),
+  });
+  const { camera } = monitor.cameras()[0]!;
+  const frame = { data: Buffer.from("main"), capturedAt: START + 29_000 };
+  camera.frame = frame;
+  const runner = new MonitorRunner(monitor, limits);
+  runner.start(START);
+  expect(runner.bufferConfig()).toBeUndefined();
+
+  let analyzed: unknown;
+  monitor.analyze.mockImplementation(async (...args: unknown[]) => {
+    analyzed = structuredClone((args[1] as { frames: unknown }[])[0]!.frames);
+  });
+  runner.tick(START + 30_100);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(analyzed).toHaveLength(1);
+  expect(camera.getBufferedFrames).not.toHaveBeenCalled();
+  expect(offsets(windows)).toEqual([[30_100, 30_100]]);
+
+  runner.tick(START + 60_000);
+  expect(monitor.discard).toHaveBeenCalledExactlyOnceWith(expect.anything(), "skipped");
 });
 
 it("gives each monitor its own queue", async () => {

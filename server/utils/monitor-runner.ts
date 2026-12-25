@@ -1,9 +1,19 @@
 import { randomUUID } from "node:crypto";
 import type { CameraBufferConfig } from "#server/utils/cctv-camera";
-import type { CapturedCameraFrames, Monitor, MonitorWindow } from "#server/utils/monitor";
+import type {
+  CapturedCameraFrames,
+  CapturePlan,
+  Monitor,
+  MonitorWindow,
+} from "#server/utils/monitor";
 import { WindowScoringQueue, type ScoringQueueOptions } from "#server/utils/scoring-queue";
 
 const BUFFER_MARGIN_SEC = 4;
+const MAX_STILL_AGE_MS = 12_000;
+
+function planPeriodMs(plan: CapturePlan) {
+  return (plan.kind === "still" ? plan.intervalSec : plan.durationSec) * 1000;
+}
 
 /** Schedules one monitor's windows. Each runner has its own queue so monitors can't starve each other. */
 export class MonitorRunner<Config = unknown, Result = unknown> {
@@ -27,15 +37,17 @@ export class MonitorRunner<Config = unknown, Result = unknown> {
     return this.monitor.isReady() && this.monitor.cameras().length > 0;
   }
 
-  bufferConfig(): CameraBufferConfig {
-    const { durationSec, overlapSec, fps } = this.monitor.capturePlan(this.monitor.config());
+  bufferConfig(): CameraBufferConfig | undefined {
+    const plan = this.monitor.capturePlan(this.monitor.config());
+    if (plan.kind === "still") return undefined;
+    const { durationSec, overlapSec, fps } = plan;
     return { fps, retentionMs: (durationSec + overlapSec + BUFFER_MARGIN_SEC) * 1000 };
   }
 
   start(now: number) {
     this.#abort ??= new AbortController();
     this.#startedAt = now;
-    this.#nextWindowAt = now + this.monitor.capturePlan(this.monitor.config()).durationSec * 1000;
+    this.#nextWindowAt = now + planPeriodMs(this.monitor.capturePlan(this.monitor.config()));
   }
 
   /** Stops new windows; queued ones still finish. */
@@ -61,18 +73,31 @@ export class MonitorRunner<Config = unknown, Result = unknown> {
 
     const config = this.monitor.config();
     const plan = this.monitor.capturePlan(config);
-    const durationMs = plan.durationSec * 1000;
-    // Use the scheduled end, not the late tick time, so consecutive windows leave no gap.
-    const endMs = this.#nextWindowAt;
-    const startMs = endMs - durationMs;
-    const captureFromMs = Math.max(this.#startedAt, startMs - plan.overlapSec * 1000);
+    const periodMs = planPeriodMs(plan);
+    const scheduledMs = this.#nextWindowAt;
     // After a long stall (such as system sleep), restart from now instead of replaying lost time.
-    this.#nextWindowAt = (endMs + durationMs > now ? endMs : now) + durationMs;
+    this.#nextWindowAt = (scheduledMs + periodMs > now ? scheduledMs : now) + periodMs;
 
     const captured: CapturedCameraFrames[] = [];
-    for (const entry of this.monitor.cameras()) {
-      const frames = entry.camera.getBufferedFrames(captureFromMs, endMs);
-      if (frames.some((frame) => frame.capturedAt >= startMs)) captured.push({ entry, frames });
+    let endMs = now;
+    let startMs = now;
+    let captureFromMs = now;
+    if (plan.kind === "still") {
+      for (const entry of this.monitor.cameras()) {
+        const { frame } = entry.camera;
+        if (frame && now - frame.capturedAt < MAX_STILL_AGE_MS) {
+          captured.push({ entry, frames: [frame] });
+        }
+      }
+    } else {
+      // Use the scheduled end, not the late tick time, so consecutive windows leave no gap.
+      endMs = scheduledMs;
+      startMs = endMs - periodMs;
+      captureFromMs = Math.max(this.#startedAt, startMs - plan.overlapSec * 1000);
+      for (const entry of this.monitor.cameras()) {
+        const frames = entry.camera.getBufferedFrames(captureFromMs, endMs);
+        if (frames.some((frame) => frame.capturedAt >= startMs)) captured.push({ entry, frames });
+      }
     }
 
     const window: MonitorWindow<Config> = {

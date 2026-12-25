@@ -122,6 +122,7 @@ export class EntranceMonitor implements Monitor<CountingConfigSummary, EntranceA
 
   capturePlan(config: CountingConfigSummary): CapturePlan {
     return {
+      kind: "clip",
       durationSec: config.clipDurationSec,
       overlapSec: config.clipOverlapSec,
       fps: config.clipFps,

@@ -108,6 +108,10 @@ export class CctvWorker {
     return "idle";
   }
 
+  #canRun() {
+    return this.#runners.some((runner) => runner.canRun());
+  }
+
   #stopRun() {
     for (const runner of this.#runners) runner.stop();
     this.#entrance.clearRun();
@@ -177,13 +181,13 @@ export class CctvWorker {
       }
 
       if (state === "running") {
-        if (!this.#entrance.cameras().length) {
+        if (!this.#runners.some(({ monitor }) => monitor.cameras().length)) {
           throw createError({
             statusCode: 503,
-            statusMessage: "No entrance cameras are enabled for counting.",
+            statusMessage: "No cameras are set up for monitoring.",
           });
         }
-        if (!this.#entrance.isReady()) {
+        if (!this.#canRun()) {
           throw createError({
             statusCode: 503,
             statusMessage: "Gemini API key is not configured.",
@@ -379,7 +383,7 @@ export class CctvWorker {
     const task = this.#commands.then(async () => {
       apply();
       if (this.#session && !this.#closed) {
-        if (this.#session.state !== "stopped" && !this.#entranceRunner.canRun()) {
+        if (this.#session.state !== "stopped" && !this.#canRun()) {
           const stopped: CountingSession = { state: "stopped", cameraId: null };
           this.#session = stopped;
           this.#stopRun();
@@ -429,19 +433,22 @@ export class CctvWorker {
 
     const running =
       this.#session?.state === "running" ? this.#runners.filter((runner) => runner.canRun()) : [];
+    const active = new Set<string>();
     const buffers = new Map<string, CameraBufferConfig>();
     for (const runner of running) {
-      const { fps, retentionMs } = runner.bufferConfig();
+      const buffer = runner.bufferConfig();
       for (const { id } of runner.monitor.cameras()) {
+        active.add(id);
+        if (!buffer) continue;
         const shared = buffers.get(id);
         buffers.set(id, {
-          fps: Math.max(fps, shared?.fps ?? 0),
-          retentionMs: Math.max(retentionMs, shared?.retentionMs ?? 0),
+          fps: Math.max(buffer.fps, shared?.fps ?? 0),
+          retentionMs: Math.max(buffer.retentionMs, shared?.retentionMs ?? 0),
         });
       }
     }
     for (const [id, entry] of this.options.cameras) {
-      entry.camera.tick(buffers.has(id), now, buffers.get(id));
+      entry.camera.tick(active.has(id), now, buffers.get(id));
     }
     for (const runner of running) runner.tick(now);
   }

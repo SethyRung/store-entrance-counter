@@ -13,11 +13,10 @@ export interface CapturedCameraFrames {
   frames: CctvFrame[];
 }
 
-export interface CapturePlan {
-  durationSec: number;
-  overlapSec: number;
-  fps: number;
-}
+export type CapturePlan =
+  | { kind: "clip"; durationSec: number; overlapSec: number; fps: number }
+  /** One full-size frame per camera, for features that read a scene rather than movement. */
+  | { kind: "still"; intervalSec: number };
 
 export interface MonitorWindow<Config = unknown> {
   id: string;
