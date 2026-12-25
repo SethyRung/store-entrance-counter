@@ -3,6 +3,8 @@ import type { FrameArea, FrameArrow, FrameBox, FramePoint } from "#shared/types/
 
 export const MIN_POLYGON_POINTS = 3;
 export const MAX_POLYGON_POINTS = 20;
+/** How far an area may reach past each frame edge, as a fraction of the frame. */
+export const FRAME_MARGIN = 0.15;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -16,14 +18,39 @@ export function framePointsBounds(points: readonly FramePoint[]): FrameBox {
   return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
 }
 
+/** The part of `box` inside a frame of the given size. */
+export function clipBoxToFrame(box: FrameBox, width = 1, height = 1): FrameBox {
+  const x = clamp(box.x, 0, width);
+  const y = clamp(box.y, 0, height);
+  return {
+    x,
+    y,
+    width: clamp(box.x + box.width, 0, width) - x,
+    height: clamp(box.y + box.height, 0, height) - y,
+  };
+}
+
+export function isBoxInsideFrame({ x, y, width, height }: FrameBox): boolean {
+  return x >= 0 && y >= 0 && x + width <= 1.001 && y + height <= 1.001;
+}
+
 const unitCoordinate = z.number().min(0).max(1);
+const areaCoordinate = z
+  .number()
+  .min(-FRAME_MARGIN)
+  .max(1 + FRAME_MARGIN);
+const areaSize = z
+  .number()
+  .gt(0)
+  .max(1 + 2 * FRAME_MARGIN);
+const maxAreaEdge = 1.001 + FRAME_MARGIN;
 
 const areaOutlineSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("ellipse") }),
   z.strictObject({
     type: z.literal("polygon"),
     points: z
-      .array(z.strictObject({ x: unitCoordinate, y: unitCoordinate }))
+      .array(z.strictObject({ x: areaCoordinate, y: areaCoordinate }))
       .min(MIN_POLYGON_POINTS, `Use at least ${MIN_POLYGON_POINTS} points.`)
       .max(MAX_POLYGON_POINTS, `Use at most ${MAX_POLYGON_POINTS} points.`),
   }),
@@ -32,15 +59,19 @@ const areaOutlineSchema = z.discriminatedUnion("type", [
 export const frameAreaFields = {
   box: z
     .strictObject({
-      x: unitCoordinate,
-      y: unitCoordinate,
-      width: z.number().gt(0).max(1),
-      height: z.number().gt(0).max(1),
+      x: areaCoordinate,
+      y: areaCoordinate,
+      width: areaSize,
+      height: areaSize,
     })
     .refine(
-      (box) => box.x + box.width <= 1.001 && box.y + box.height <= 1.001,
-      "Box must fit within the frame.",
-    ),
+      (box) => box.x + box.width <= maxAreaEdge && box.y + box.height <= maxAreaEdge,
+      "Area reaches too far outside the frame.",
+    )
+    .refine((box) => {
+      const visible = clipBoxToFrame(box);
+      return visible.width > 0 && visible.height > 0;
+    }, "Area must be at least partly inside the frame."),
   shape: areaOutlineSchema.optional(),
 };
 
@@ -114,7 +145,7 @@ function computeOutlineLayout(
   if (shape?.type === "polygon") {
     return {
       type: "polygon",
-      points: shape.points.map(({ x, y }) => [clamp(x, 0, 1) * width, clamp(y, 0, 1) * height]),
+      points: shape.points.map(({ x, y }) => [x * width, y * height]),
     };
   }
   return { type: "rectangle" };
@@ -122,10 +153,10 @@ function computeOutlineLayout(
 
 export function computeAreaLayout(area: FrameArea, width: number, height: number): FrameAreaLayout {
   const box = {
-    x: Math.round(clamp(area.box.x, 0, 1) * width),
-    y: Math.round(clamp(area.box.y, 0, 1) * height),
-    width: Math.max(4, Math.round(clamp(area.box.width, 0, 1) * width)),
-    height: Math.max(4, Math.round(clamp(area.box.height, 0, 1) * height)),
+    x: Math.round(area.box.x * width),
+    y: Math.round(area.box.y * height),
+    width: Math.max(4, Math.round(area.box.width * width)),
+    height: Math.max(4, Math.round(area.box.height * height)),
   };
   return { box, shape: computeOutlineLayout(area.shape, box, width, height) };
 }

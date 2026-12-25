@@ -11,7 +11,7 @@ const height = computed(() => Math.round(WIDTH / props.aspectRatio));
 
 const outlines = computed(() =>
   props.zones.map((zone) => {
-    const { box } = zone.area;
+    const box = clipBoxToFrame(zone.area.box);
     return {
       zone,
       tone: tableZoneTone(zone),

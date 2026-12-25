@@ -7,8 +7,10 @@ import type {
   FrameShapeType,
 } from "#shared/types/frame-shape";
 import {
+  FRAME_MARGIN,
   MAX_POLYGON_POINTS,
   MIN_POLYGON_POINTS,
+  clipBoxToFrame,
   framePointsBounds,
 } from "#shared/utils/frame-shape";
 
@@ -63,9 +65,23 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
+const MIN_EDGE = -FRAME_MARGIN;
+const MAX_EDGE = 1 + FRAME_MARGIN;
+
 function isLargeEnough(box: FrameBox) {
+  const visible = clipBoxToFrame(box);
   // Tolerate rounding so a shape resized to the minimum stays valid.
-  return box.width >= MIN_FRAME_SHAPE_SIZE - 1e-9 && box.height >= MIN_FRAME_SHAPE_SIZE - 1e-9;
+  const min = MIN_FRAME_SHAPE_SIZE - 1e-9;
+  return visible.width >= min && visible.height >= min;
+}
+
+/** Keeps a shape within the margin, with enough of it in the frame to be seen. */
+function clampBoxStart(start: number, size: number) {
+  return clamp(
+    start,
+    Math.max(MIN_EDGE, MIN_FRAME_SHAPE_SIZE - size),
+    Math.min(MAX_EDGE - size, 1 - MIN_FRAME_SHAPE_SIZE),
+  );
 }
 
 export function isFrameArrow(shape: FrameShape): shape is FrameArrow {
@@ -92,8 +108,8 @@ export function boxFromCorners(
   if (squareAspect) {
     height = Math.min(
       Math.max(width * squareAspect, height),
-      (left ? anchor.x : 1 - anchor.x) * squareAspect,
-      up ? anchor.y : 1 - anchor.y,
+      (left ? anchor.x - MIN_EDGE : MAX_EDGE - anchor.x) * squareAspect,
+      up ? anchor.y - MIN_EDGE : MAX_EDGE - anchor.y,
     );
     width = height / squareAspect;
   }
@@ -237,8 +253,8 @@ export function hitTestFrameShapes(
 function moveBox(box: FrameBox, dx: number, dy: number): FrameBox {
   return {
     ...box,
-    x: clamp(box.x + dx, 0, Math.max(0, 1 - box.width)),
-    y: clamp(box.y + dy, 0, Math.max(0, 1 - box.height)),
+    x: clampBoxStart(box.x + dx, box.width),
+    y: clampBoxStart(box.y + dy, box.height),
   };
 }
 
@@ -252,12 +268,12 @@ function resizeBox(
 ): FrameBox {
   let left = box.x;
   let top = box.y;
-  let right = Math.min(1, box.x + box.width);
-  let bottom = Math.min(1, box.y + box.height);
-  if (sideX < 0) left = clamp(left + dx, 0, right - MIN_FRAME_SHAPE_SIZE);
-  if (sideX > 0) right = clamp(right + dx, left + MIN_FRAME_SHAPE_SIZE, 1);
-  if (sideY < 0) top = clamp(top + dy, 0, bottom - MIN_FRAME_SHAPE_SIZE);
-  if (sideY > 0) bottom = clamp(bottom + dy, top + MIN_FRAME_SHAPE_SIZE, 1);
+  let right = box.x + box.width;
+  let bottom = box.y + box.height;
+  if (sideX < 0) left = clamp(left + dx, MIN_EDGE, right - MIN_FRAME_SHAPE_SIZE);
+  if (sideX > 0) right = clamp(right + dx, left + MIN_FRAME_SHAPE_SIZE, MAX_EDGE);
+  if (sideY < 0) top = clamp(top + dy, MIN_EDGE, bottom - MIN_FRAME_SHAPE_SIZE);
+  if (sideY > 0) bottom = clamp(bottom + dy, top + MIN_FRAME_SHAPE_SIZE, MAX_EDGE);
 
   if (squareAspect && sideX && sideY) {
     const square = boxFromCorners(
@@ -267,7 +283,8 @@ function resizeBox(
     );
     return isLargeEnough(square) ? square : box;
   }
-  return { x: left, y: top, width: right - left, height: bottom - top };
+  const resized = { x: left, y: top, width: right - left, height: bottom - top };
+  return isLargeEnough(resized) ? resized : box;
 }
 
 function moveArea(
@@ -282,15 +299,18 @@ function moveArea(
     const moved = moveBox(box, dx, dy);
     if (shape?.type !== "polygon") return { ...area, box: moved };
     const points = shape.points.map(({ x, y }) => ({
-      x: clamp(x + moved.x - box.x, 0, 1),
-      y: clamp(y + moved.y - box.y, 0, 1),
+      x: clamp(x + moved.x - box.x, MIN_EDGE, MAX_EDGE),
+      y: clamp(y + moved.y - box.y, MIN_EDGE, MAX_EDGE),
     }));
     return createPolygonArea(points) ?? area;
   }
   if (target.part === "vertex" && shape?.type === "polygon") {
     const points = shape.points.map((point, index) =>
       index === target.index
-        ? { x: clamp(point.x + dx, 0, 1), y: clamp(point.y + dy, 0, 1) }
+        ? {
+            x: clamp(point.x + dx, MIN_EDGE, MAX_EDGE),
+            y: clamp(point.y + dy, MIN_EDGE, MAX_EDGE),
+          }
         : point,
     );
     return createPolygonArea(points) ?? area;

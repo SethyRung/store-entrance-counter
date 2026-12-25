@@ -4,6 +4,7 @@ import { readFile, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FrameArea } from "#shared/types/frame-shape";
+import { clipBoxToFrame } from "#shared/utils/frame-shape";
 import type { CctvFrame } from "#server/utils/cctv-camera";
 
 const SOF_MARKERS = new Set([
@@ -47,10 +48,6 @@ export function readJpegDimensions(jpeg: Buffer): { width: number; height: numbe
     offset += segmentLength;
   }
   return null;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
 }
 
 export function resampleFramesToGrid(
@@ -283,10 +280,11 @@ function buildFallbackDrawbox(
   height: number,
   { box, color }: ClipOverlay["fallback"],
 ): string {
-  const x = Math.round(clamp(box.x, 0, 1) * width);
-  const y = Math.round(clamp(box.y, 0, 1) * height);
-  const w = Math.max(4, Math.round(clamp(box.width, 0, 1) * width));
-  const h = Math.max(4, Math.round(clamp(box.height, 0, 1) * height));
+  const visible = clipBoxToFrame(box);
+  const x = Math.round(visible.x * width);
+  const y = Math.round(visible.y * height);
+  const w = Math.max(4, Math.round(visible.width * width));
+  const h = Math.max(4, Math.round(visible.height * height));
   return `drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=${color}@0.85:t=3`;
 }
 

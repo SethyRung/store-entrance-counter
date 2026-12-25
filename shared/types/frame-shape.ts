@@ -1,4 +1,7 @@
-/** All coordinates are fractions of the frame's width and height, from 0 to 1. */
+/**
+ * Coordinates are fractions of the frame's width and height, from 0 to 1. Areas may reach
+ * `FRAME_MARGIN` past each edge, for objects the camera sees only partly.
+ */
 export interface FramePoint {
   x: number;
   y: number;

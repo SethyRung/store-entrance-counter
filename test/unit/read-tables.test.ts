@@ -17,7 +17,7 @@ const area = { box: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 } };
 const zones: TableZone[] = [
   { id: "z1", name: "Table 1", kind: "table", area },
   { id: "z2", name: "Window", kind: "table", area },
-  { id: "zq", name: "Queue", kind: "queue", area },
+  { id: "zq", name: "Queue", kind: "queue", area: { box: { ...area.box, x: -0.1 } } },
 ];
 const input = {
   cameraLabel: "Dining",
@@ -58,6 +58,7 @@ it("asks about every zone and keeps unclear answers empty", async () => {
     "people_2",
   ]);
   expect(request.input[0].text).toContain('Table "Window": box [x=0.10, y=0.20, w=0.30, h=0.40].');
+  expect(request.input[0].text.match(/reaches past the frame edge/g)).toHaveLength(1);
   // The live frame comes last, after the reference picture.
   expect(
     request.input.flatMap((block: { type: string; data?: string }) =>

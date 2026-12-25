@@ -34,6 +34,9 @@ const SHAPES: { value: FrameShapeType; label: string; icon: string }[] = [
 
 const CANVAS_WIDTH = 1280;
 const HANDLE_HIT_RADIUS = 12;
+// The canvas also covers the margin around the picture, so shapes can reach past its edges.
+const STAGE_SCALE = 1 + 2 * FRAME_MARGIN;
+const FRAME_INSET = `${(FRAME_MARGIN / STAGE_SCALE) * 100}%`;
 
 const canvasRef = useTemplateRef<HTMLCanvasElement>("canvasRef");
 
@@ -61,9 +64,9 @@ const toolHint = computed(() => {
     case "edit":
       return "Drag a shape to move it or a handle to reshape it. Arrow keys nudge the selection; Delete removes it.";
     case "rectangle":
-      return `Drag over the ${target}. Hold Shift for a square.`;
+      return `Drag over the ${target}. Hold Shift for a square. It can reach past the picture edge.`;
     case "ellipse":
-      return `Drag over the ${target}. Hold Shift for a circle.`;
+      return `Drag over the ${target}. Hold Shift for a circle. It can reach past the picture edge.`;
     case "polygon":
       return `Click each corner of the ${target}, then click the first point to close the shape. Backspace removes the last point.`;
     default:
@@ -169,11 +172,23 @@ function drawCanvas() {
   if (!ctx) return;
   ctx.clearRect(0, 0, width, height);
   if (!props.showShapes) return;
+  const frameWidth = width / STAGE_SCALE;
+  const frameHeight = height / STAGE_SCALE;
+  ctx.save();
+  ctx.translate(frameWidth * FRAME_MARGIN, frameHeight * FRAME_MARGIN);
   const visible = polygonDraft.value.length ? withShape(null) : drawing.value;
-  drawFrameShapes(ctx, width, height, props.layers, visible);
-  if (!interactive.value) return;
-  if (activeTool.value === "edit") drawEditHandles(ctx, width, height);
-  drawPolygonDraft(ctx, width, height);
+  drawFrameShapes(ctx, frameWidth, frameHeight, props.layers, visible);
+  if (interactive.value) {
+    if (activeTool.value === "edit") drawEditHandles(ctx, frameWidth, frameHeight);
+    drawPolygonDraft(ctx, frameWidth, frameHeight);
+  }
+  ctx.restore();
+}
+
+/** The displayed picture's size, without the margin. */
+function displayedFrame() {
+  const { width, height } = canvasRef.value!.getBoundingClientRect();
+  return { width: width / STAGE_SCALE, height: height / STAGE_SCALE };
 }
 
 function displayScale() {
@@ -191,10 +206,12 @@ function pointerCoords(event: PointerEvent) {
   if (!canvas) return null;
   const rect = canvas.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return null;
-  return {
-    x: clamp01((event.clientX - rect.left) / rect.width),
-    y: clamp01((event.clientY - rect.top) / rect.height),
+  const point = {
+    x: clamp01((event.clientX - rect.left) / rect.width) * STAGE_SCALE - FRAME_MARGIN,
+    y: clamp01((event.clientY - rect.top) / rect.height) * STAGE_SCALE - FRAME_MARGIN,
   };
+  // Arrows mark a direction in the picture, so they stay inside it.
+  return activeTool.value === "arrow" ? { x: clamp01(point.x), y: clamp01(point.y) } : point;
 }
 
 function squareAspect(event: PointerEvent) {
@@ -203,8 +220,8 @@ function squareAspect(event: PointerEvent) {
 }
 
 function isNear(a: FramePoint, b: FramePoint) {
-  const rect = canvasRef.value!.getBoundingClientRect();
-  return Math.hypot((a.x - b.x) * rect.width, (a.y - b.y) * rect.height) <= HANDLE_HIT_RADIUS;
+  const frame = displayedFrame();
+  return Math.hypot((a.x - b.x) * frame.width, (a.y - b.y) * frame.height) <= HANDLE_HIT_RADIUS;
 }
 
 function selectTool(tool: Tool) {
@@ -270,12 +287,7 @@ function onPointerDown(event: PointerEvent) {
   let target: FrameEditTarget | null = null;
   const before = drawing.value;
   if (activeTool.value === "edit") {
-    target = hitTestFrameShapes(
-      coords,
-      drawing.value,
-      canvas.getBoundingClientRect(),
-      HANDLE_HIT_RADIUS,
-    );
+    target = hitTestFrameShapes(coords, drawing.value, displayedFrame(), HANDLE_HIT_RADIUS);
     if (target?.part === "midpoint") {
       const { layer, index } = target;
       const shape = drawing.value[layer];
@@ -303,7 +315,7 @@ function onPointerMove(event: PointerEvent) {
       hovered.value = hitTestFrameShapes(
         current,
         drawing.value,
-        canvasRef.value!.getBoundingClientRect(),
+        displayedFrame(),
         HANDLE_HIT_RADIUS,
       );
     }
@@ -382,13 +394,13 @@ function onKeyDown(event: KeyboardEvent) {
   if (activeTool.value !== "edit" || !selected.value) return;
   const nudge = NUDGES[event.key];
   if (nudge) {
-    const rect = canvasRef.value!.getBoundingClientRect();
+    const frame = displayedFrame();
     const step = event.shiftKey ? 10 : 1;
     drawing.value = moveFrameTarget(
       drawing.value,
       selected.value,
-      (nudge[0] * step) / rect.width,
-      (nudge[1] * step) / rect.height,
+      (nudge[0] * step) / frame.width,
+      (nudge[1] * step) / frame.height,
     );
     event.preventDefault();
   } else if (event.key === "Delete" || event.key === "Backspace") {
@@ -542,7 +554,7 @@ useResizeObserver(canvasRef, drawCanvas);
         :class="aspectRatio >= 16 / 9 ? 'w-full' : 'h-full'"
         :style="{ aspectRatio }"
       >
-        <div class="absolute inset-0 *:size-full">
+        <div class="absolute *:size-full" :style="{ inset: FRAME_INSET }">
           <slot />
         </div>
         <canvas

@@ -1,5 +1,6 @@
 import type { FrameArrow } from "#shared/types/frame-shape";
 import {
+  clipBoxToFrame,
   computeAreaLayout,
   computeArrowLayout,
   computeOverlayMetrics,
@@ -104,7 +105,7 @@ export function drawFrameShapes(
     const shape = drawing[id];
     if (!shape || isFrameArrow(shape)) continue;
     const layout = computeAreaLayout(shape, width, height);
-    const { box } = layout;
+    const box = clipBoxToFrame(layout.box, width, height);
     drawArea(ctx, layout, strokeWidth, style);
     if (style.tagPosition === "corner") drawCornerTag(ctx, box.x, box.y, fontSize, style);
     else {

@@ -1,6 +1,6 @@
 import type { DoorwayGeometry } from "#shared/types/counter";
 import { DOORWAY_OVERLAY_COLORS, computeDoorwayOverlayLayout } from "#shared/utils/doorway-overlay";
-import type { FrameAreaLayout } from "#shared/utils/frame-shape";
+import { clipBoxToFrame, type FrameAreaLayout } from "#shared/utils/frame-shape";
 import type { ClipOverlay } from "#server/utils/clip-encoder";
 
 function escapeXml(value: string): string {
@@ -41,7 +41,9 @@ export function buildDoorwayOverlaySvg(
   label: string,
 ): Buffer {
   const layout = computeDoorwayOverlayLayout(width, height, geometry);
-  const { box, arrow, inArea, fontSize, strokeWidth } = layout;
+  const { arrow, inArea, fontSize, strokeWidth } = layout;
+  const box = clipBoxToFrame(layout.box, layout.width, layout.height);
+  const inBox = inArea && clipBoxToFrame(inArea.box, layout.width, layout.height);
 
   const tagText = label ? `DOOR · ${label}` : "DOOR";
   const tagY = Math.max(fontSize + 6, box.y - 6);
@@ -59,7 +61,7 @@ export function buildDoorwayOverlaySvg(
   ${buildInLabelSvg(arrow.labelX, arrow.labelY, fontSize)}`
       : ""
   }
-  ${inArea ? buildInLabelSvg(inArea.box.x + inArea.box.width / 2, inArea.box.y + inArea.box.height / 2 + fontSize / 2, fontSize) : ""}
+  ${inBox ? buildInLabelSvg(inBox.x + inBox.width / 2, inBox.y + inBox.height / 2 + fontSize / 2, fontSize) : ""}
 </svg>`;
 
   return Buffer.from(svg, "utf8");

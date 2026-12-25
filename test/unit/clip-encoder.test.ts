@@ -80,6 +80,21 @@ describe("clip-encoder", () => {
     ).toContain('<polygon points="64.0,60.0 192.0,60.0 128.0,180.0"');
   });
 
+  it("keeps the real outline and a visible label for a doorway cut off by the frame", () => {
+    const svg = buildDoorwayOverlaySvg(
+      320,
+      240,
+      {
+        box: { x: -0.1, y: 0.25, width: 0.4, height: 0.5 },
+        shape: { type: "ellipse" },
+        arrow: { fromX: 0.4, fromY: 0.7, toX: 0.4, toY: 0.35 },
+      },
+      "Front",
+    ).toString("utf8");
+    expect(svg).toContain('<ellipse cx="32" cy="120" rx="64" ry="60"');
+    expect(svg).toContain('<text x="6"');
+  });
+
   it("draws an IN area instead of an arrow", () => {
     const svg = buildDoorwayOverlaySvg(
       320,

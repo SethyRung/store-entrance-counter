@@ -11,7 +11,7 @@ import {
   removePolygonPoint,
 } from "~/utils/frame-shape-editor";
 import { doorwayGeometryToDrawing, drawingToDoorwayGeometry } from "~/utils/doorway-calibration";
-import { MAX_POLYGON_POINTS } from "#shared/utils/frame-shape";
+import { FRAME_MARGIN, MAX_POLYGON_POINTS, frameAreaSchema } from "#shared/utils/frame-shape";
 import { doorwayGeometrySchema } from "#shared/utils/settings";
 
 const frame = { width: 800, height: 400 };
@@ -32,10 +32,10 @@ describe("drawing", () => {
     expect(createArrow({ x: 0.5, y: 0.5 }, { x: 0.51, y: 0.5 })).toBeNull();
   });
 
-  it("constrains to equal pixel sides without leaving the frame", () => {
+  it("constrains to equal pixel sides without leaving the margin", () => {
     const { box } = createBoxArea("ellipse", { x: 0.5, y: 0.5 }, { x: 1, y: 0.6 }, 2)!;
     expect(box.width * frame.width).toBeCloseTo(box.height * frame.height);
-    expect(box.y + box.height).toBeLessThanOrEqual(1);
+    expect(box.y + box.height).toBeLessThanOrEqual(1 + FRAME_MARGIN);
   });
 
   it("rejects polygons that are flat or have too few or too many points", () => {
@@ -106,12 +106,12 @@ describe("editing", () => {
     expect(box.height).toBeCloseTo(0.4);
   });
 
-  it("keeps moved shapes inside the frame and valid to save", () => {
+  it("keeps moved areas within the margin, arrows in the frame, and both valid to save", () => {
     let drawing = { area: triangle, arrow } as Parameters<typeof moveFrameTarget>[0];
     drawing = moveFrameTarget(drawing, { layer: "area", part: "body" }, 5, 5);
     drawing = moveFrameTarget(drawing, { layer: "arrow", part: "body" }, -5, 5);
     expect((drawing.area as FrameArea).box.x + (drawing.area as FrameArea).box.width).toBeCloseTo(
-      1,
+      1 + FRAME_MARGIN,
     );
     expect(drawing.arrow).toMatchObject({ fromX: 0, toY: 1 });
     expect((drawing.arrow as FrameArrow).fromY).toBeCloseTo(0.8);
@@ -131,6 +131,38 @@ describe("editing", () => {
     expect(moved.box.x).toBeCloseTo(0.2);
     expect(removePolygonPoint(moved, 3)).toEqual(triangle);
     expect(removePolygonPoint(triangle, 0)).toBe(triangle);
+  });
+});
+
+describe("areas past the frame edge", () => {
+  const move = (area: FrameArea, dx: number, dy = 0) =>
+    moveFrameTarget({ area }, { layer: "area", part: "body" }, dx, dy).area as FrameArea;
+
+  it("keeps the full outline of a cut-off table", () => {
+    const table = createBoxArea("ellipse", { x: -0.1, y: 0.4 }, { x: 0.2, y: 0.7 })!;
+    expect(table.box.x).toBeCloseTo(-0.1);
+    expect(table.box.width).toBeCloseTo(0.3);
+    expect(frameAreaSchema.safeParse(table).success).toBe(true);
+  });
+
+  it("always leaves part of the area visible", () => {
+    const small = createBoxArea("rectangle", { x: 0.1, y: 0.1 }, { x: 0.15, y: 0.15 })!;
+    const moved = move(small, -5, -5);
+    expect(moved.box.x + moved.box.width).toBeCloseTo(MIN_FRAME_SHAPE_SIZE);
+    expect(frameAreaSchema.safeParse(moved).success).toBe(true);
+    expect(createBoxArea("rectangle", { x: -0.15, y: 0.1 }, { x: -0.02, y: 0.3 })).toBeNull();
+
+    const edge = { box: { x: -0.1, y: 0.4, width: 0.2, height: 0.2 } };
+    const resize = { layer: "area", part: "resize", x: 1, y: 0 } as const;
+    expect(moveFrameTarget({ area: edge }, resize, -0.15, 0).area).toEqual(edge);
+  });
+
+  it("rejects saved areas that are hidden or beyond the margin", () => {
+    const size = { y: 0.1, width: 0.1, height: 0.1 };
+    expect(frameAreaSchema.safeParse({ box: { x: -0.12, ...size } }).success).toBe(false);
+    expect(frameAreaSchema.safeParse({ box: { x: -0.2, ...size, width: 0.5 } }).success).toBe(
+      false,
+    );
   });
 });
 

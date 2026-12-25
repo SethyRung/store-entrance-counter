@@ -52,7 +52,7 @@ Repeat this for each camera that will contribute to the count.
 **Table Diary** shows which tables are occupied, need cleaning, or are clean, and how many people are waiting.
 
 1. In **Settings → Cameras**, click **Set Up Tables** on a camera that sees the tables. If it doesn't show the entrance, turn off **Entrance counting** for it.
-2. Outline each table together with its seats. Use **Add Table** for more tables and **Add Queue** for the area where customers wait. The store can have one queue. Mark each table on one camera only.
+2. Outline each table together with its seats. Use **Add Table** for more tables and **Add Queue** for the area where customers wait. The store can have one queue. Mark each table on one camera only. If the picture cuts a table off, let its outline reach into the margin around the picture.
 3. Click **Apply Zones**, then **Save Settings**. Redraw the zones if the camera moves.
 4. In **Settings → Counting & AI**, set the **Check interval**. Each check sends one paid Gemini request per camera with tables.
 5. Click **Start** on **Table Diary** or **Live Monitor**. Both pages control the same session, so entrance counting starts and stops too.
