@@ -121,14 +121,23 @@ export interface CameraCountingMetadata {
   tableReferenceImage: string | null;
 }
 
-export const storedCameraMetadataSchema = z.object({
-  viewSide: cameraViewSideSchema.default("outside"),
-  doorNotes: z.string().trim().max(300).default(""),
-  doorGeometry: doorwayGeometrySchema.nullable().optional(),
-  referenceImage: referenceImageSchema,
-  tableZones: tableZonesSchema.optional(),
-  tableReferenceImage: referenceImageSchema,
-});
+export const storedCameraMetadataSchema = z
+  .object({
+    /** Saved by older versions; a drawn doorway now decides whether a camera counts. */
+    enabledForCounting: z.boolean().optional(),
+    viewSide: cameraViewSideSchema.default("outside"),
+    doorNotes: z.string().trim().max(300).default(""),
+    doorGeometry: doorwayGeometrySchema.nullable().optional(),
+    referenceImage: referenceImageSchema,
+    tableZones: tableZonesSchema.optional(),
+    tableReferenceImage: referenceImageSchema,
+  })
+  .transform(({ enabledForCounting, ...metadata }) =>
+    // Keeping the doorway would make a camera that was switched off start counting.
+    enabledForCounting === false
+      ? { ...metadata, doorGeometry: null, referenceImage: null }
+      : metadata,
+  );
 
 export function defaultCameraMetadata(): CameraCountingMetadata {
   return {

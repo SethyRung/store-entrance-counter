@@ -35,15 +35,17 @@ export function isBoxInsideFrame({ x, y, width, height }: FrameBox): boolean {
 }
 
 const unitCoordinate = z.number().min(0).max(1);
+// The editor's rounding can land just past the margin.
+const MARGIN_TOLERANCE = 0.001;
 const areaCoordinate = z
   .number()
-  .min(-FRAME_MARGIN)
-  .max(1 + FRAME_MARGIN);
+  .min(-FRAME_MARGIN - MARGIN_TOLERANCE)
+  .max(1 + FRAME_MARGIN + MARGIN_TOLERANCE);
 const areaSize = z
   .number()
   .gt(0)
-  .max(1 + 2 * FRAME_MARGIN);
-const maxAreaEdge = 1.001 + FRAME_MARGIN;
+  .max(1 + 2 * (FRAME_MARGIN + MARGIN_TOLERANCE));
+const maxAreaEdge = 1 + FRAME_MARGIN + MARGIN_TOLERANCE;
 
 const areaOutlineSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("ellipse") }),

@@ -46,14 +46,16 @@ export function buildDoorwayOverlaySvg(
   const inBox = inArea && clipBoxToFrame(inArea.box, layout.width, layout.height);
 
   const tagText = label ? `DOOR · ${label}` : "DOOR";
+  const tagWidth = Math.min(layout.width, tagText.length * Math.round(fontSize * 0.62) + 14);
+  const tagX = Math.max(0, Math.min(box.x, layout.width - tagWidth));
   const tagY = Math.max(fontSize + 6, box.y - 6);
   const [p0, p1, p2] = arrow.headPoints;
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}">
   ${inArea ? buildAreaSvg(inArea, strokeWidth, DOORWAY_OVERLAY_COLORS.inFill, DOORWAY_OVERLAY_COLORS.arrow) : ""}
   ${buildAreaSvg(layout, strokeWidth, DOORWAY_OVERLAY_COLORS.boxFill, DOORWAY_OVERLAY_COLORS.boxStroke)}
-  <rect x="${box.x}" y="${Math.max(0, tagY - fontSize - 4)}" width="${Math.min(layout.width - box.x, tagText.length * Math.round(fontSize * 0.62) + 14)}" height="${fontSize + 6}" fill="${DOORWAY_OVERLAY_COLORS.tagBg}" rx="3" />
-  <text x="${box.x + 6}" y="${tagY - 2}" fill="${DOORWAY_OVERLAY_COLORS.tagText}" font-family="sans-serif" font-size="${fontSize}" font-weight="700">${escapeXml(tagText)}</text>
+  <rect x="${tagX}" y="${Math.max(0, tagY - fontSize - 4)}" width="${tagWidth}" height="${fontSize + 6}" fill="${DOORWAY_OVERLAY_COLORS.tagBg}" rx="3" />
+  <text x="${tagX + 6}" y="${tagY - 2}" fill="${DOORWAY_OVERLAY_COLORS.tagText}" font-family="sans-serif" font-size="${fontSize}" font-weight="700">${escapeXml(tagText)}</text>
   ${
     arrow.hasArrow
       ? `<line x1="${arrow.x1.toFixed(1)}" y1="${arrow.y1.toFixed(1)}" x2="${arrow.shaftEndX.toFixed(1)}" y2="${arrow.shaftEndY.toFixed(1)}" stroke="${DOORWAY_OVERLAY_COLORS.arrow}" stroke-width="${strokeWidth + 1}" stroke-linecap="round" />

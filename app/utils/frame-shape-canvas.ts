@@ -54,16 +54,19 @@ function drawCornerTag(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
+  frameWidth: number,
   fontSize: number,
   style: LayerStyle,
 ) {
   ctx.font = `700 ${fontSize}px sans-serif`;
+  const width = ctx.measureText(style.tag).width + 12;
   const height = fontSize + 6;
+  const left = Math.max(0, Math.min(x, frameWidth - width));
   const top = Math.max(0, y - height - 2);
   ctx.fillStyle = style.tagBg;
-  ctx.fillRect(x, top, ctx.measureText(style.tag).width + 12, height);
+  ctx.fillRect(left, top, width, height);
   ctx.fillStyle = style.tagText;
-  ctx.fillText(style.tag, x + 6, top + fontSize);
+  ctx.fillText(style.tag, left + 6, top + fontSize);
 }
 
 function drawArrow(
@@ -107,7 +110,7 @@ export function drawFrameShapes(
     const layout = computeAreaLayout(shape, width, height);
     const box = clipBoxToFrame(layout.box, width, height);
     drawArea(ctx, layout, strokeWidth, style);
-    if (style.tagPosition === "corner") drawCornerTag(ctx, box.x, box.y, fontSize, style);
+    if (style.tagPosition === "corner") drawCornerTag(ctx, box.x, box.y, width, fontSize, style);
     else {
       const centerY = box.y + box.height / 2 + fontSize / 2 + 6;
       drawCenteredTag(ctx, box.x + box.width / 2, centerY, fontSize, style);

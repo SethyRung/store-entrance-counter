@@ -67,6 +67,20 @@ it("asks about every zone and keeps unclear answers empty", async () => {
   ).toEqual(["ref", "live"]);
 });
 
+it("fails when every answer is malformed but accepts unsure ones", async () => {
+  const read = createTableReader({ geminiApiKey: "key" }).readTables!;
+  const table = { ...input, zones: [zones[0]!] };
+  decide.mockResolvedValueOnce({
+    answers: { state_0: choice("on fire"), people_0: { type: "score", confidence: 0.9 } },
+  });
+  await expect(read(table)).rejects.toMatchObject({ statusCode: 502 });
+
+  decide.mockResolvedValueOnce({ answers: { state_0: choice("clean", 0.4) } });
+  await expect(read(table)).resolves.toEqual([
+    { kind: "table", zoneId: "z1", state: null, people: null },
+  ]);
+});
+
 it("fails when nothing was answered and is unavailable without a key", async () => {
   decide.mockResolvedValue({ answers: {} });
   await expect(createTableReader({ geminiApiKey: "key" }).readTables!(input)).rejects.toMatchObject(

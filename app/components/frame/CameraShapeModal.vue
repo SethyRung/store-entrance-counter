@@ -207,8 +207,8 @@ onBeforeUnmount(() => {
         <template v-if="$slots['layer-action']" #layer-action="slotProps">
           <slot name="layer-action" v-bind="slotProps" />
         </template>
-        <template v-if="$slots['layers-footer']" #layers-footer>
-          <slot name="layers-footer" />
+        <template v-if="$slots['layers-footer']" #layers-footer="slotProps">
+          <slot name="layers-footer" v-bind="slotProps" />
         </template>
 
         <template #actions>

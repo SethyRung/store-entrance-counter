@@ -1,4 +1,5 @@
 import type { TableZone, TableZoneKind } from "#shared/types/tables";
+import { normalizeZoneName } from "#shared/utils/tables";
 import { isFrameArrow, type FrameDrawing, type FrameShapeLayer } from "~/utils/frame-shape-editor";
 
 const ZONE_STYLES = {
@@ -14,10 +15,13 @@ export function createTableZoneDraft(
   usedNames: readonly string[],
 ): TableZoneDraft {
   const id = `zone_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
-  if (kind === "queue") return { id, kind, name: "Queue" };
+  const used = new Set(usedNames.map(normalizeZoneName));
+  const isUsed = (name: string) => used.has(normalizeZoneName(name));
+  const label = kind === "queue" ? "Queue" : "Table";
+  if (kind === "queue" && !isUsed(label)) return { id, kind, name: label };
   let number = 1;
-  while (usedNames.includes(`Table ${number}`)) number++;
-  return { id, kind, name: `Table ${number}` };
+  while (isUsed(`${label} ${number}`)) number++;
+  return { id, kind, name: `${label} ${number}` };
 }
 
 export function tableZoneLayer({ id, name, kind }: TableZoneDraft): FrameShapeLayer {

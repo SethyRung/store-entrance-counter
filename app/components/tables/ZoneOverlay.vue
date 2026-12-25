@@ -12,13 +12,16 @@ const height = computed(() => Math.round(WIDTH / props.aspectRatio));
 const outlines = computed(() =>
   props.zones.map((zone) => {
     const box = clipBoxToFrame(zone.area.box);
+    const centerX = (box.x + box.width / 2) * 100;
     return {
       zone,
       tone: tableZoneTone(zone),
       ...computeAreaLayout(zone.area, WIDTH, height.value),
       label: {
-        left: `${Math.min(box.x + box.width / 2, 0.92) * 100}%`,
-        top: `${Math.max(box.y, 0.06) * 100}%`,
+        left: `${centerX}%`,
+        top: `${Math.min(Math.max(box.y, 0.06), 0.94) * 100}%`,
+        // Shifting by the same share as the position keeps the label inside the picture.
+        translate: `-${centerX}% -50%`,
       },
     };
   }),
@@ -73,7 +76,7 @@ const LABEL_CLASSES: Record<TableTone, string> = {
     <span
       v-for="{ zone, tone, label } in outlines"
       :key="zone.id"
-      class="absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded px-1.5 py-0.5 text-[0.65rem] font-semibold text-zinc-950 sm:text-xs"
+      class="absolute whitespace-nowrap rounded px-1.5 py-0.5 text-[0.65rem] font-semibold text-zinc-950 sm:text-xs"
       :class="LABEL_CLASSES[tone]"
       :style="label"
     >

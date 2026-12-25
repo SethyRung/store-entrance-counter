@@ -966,3 +966,90 @@ it("emits status SSE keepalives and closes cleanly on worker shutdown", async ()
   worker.close();
   await sse.done;
 });
+
+it("keeps the current window when unrelated settings are saved", async () => {
+  vi.useFakeTimers();
+  let clipDurationSec = 10;
+  const countWindow = vi.fn(async (_input: EntranceWindowDecisionInput) => defaultDecision);
+  const camera = new CctvCamera(async function* (signal) {
+    while (!signal.aborted) {
+      yield Buffer.from("frame");
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  });
+  worker = new CctvWorker({
+    cameras: new Map([["entrance", makeCameraEntry("entrance", camera)]]),
+    countingConfig: () => ({ ...DEFAULT_COUNTING_CONFIG, clipDurationSec, clipOverlapSec: 1 }),
+    counter: { countWindow },
+    encodeClip: async () => ({ videoMp4: Buffer.from("mp4"), overlayMode: "none" }),
+    load: async () => ({ state: "stopped", cameraId: null }),
+    save: async () => {},
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  await worker.control("start");
+
+  await vi.advanceTimersByTimeAsync(8000);
+  await worker.reload(() => {});
+  await vi.advanceTimersByTimeAsync(2250);
+  expect(countWindow).toHaveBeenCalledTimes(1);
+
+  await worker.reload(() => {
+    clipDurationSec = 5;
+  });
+  await vi.advanceTimersByTimeAsync(5250);
+  expect(countWindow).toHaveBeenCalledTimes(2);
+  expect(countWindow.mock.calls[1]![0].clipDurationSec).toBe(5);
+});
+
+it("stops on boot when nothing can run anymore", async () => {
+  vi.useFakeTimers();
+  const save = vi.fn(async (_session: CountingSession) => {});
+  const camera = new CctvCamera(async function* () {});
+  worker = new CctvWorker({
+    cameras: new Map([["lobby", makeCameraEntry("lobby", camera, { metadata: {} })]]),
+    counter: { countWindow: async () => defaultDecision },
+    load: async () => ({ state: "running", cameraId: null }),
+    save,
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(worker.status().state).toBe("stopped");
+  expect(save).toHaveBeenCalledExactlyOnceWith({ state: "stopped", cameraId: null });
+});
+
+it("saves the boot stop before a start that follows it", async () => {
+  vi.useFakeTimers();
+  const saved: string[] = [];
+  let release = () => {};
+  const save = vi.fn(async ({ state }: CountingSession) => {
+    if (state === "stopped") await new Promise<void>((resolve) => (release = resolve));
+    saved.push(state);
+  });
+  const cameras = new Map([
+    ["door", makeCameraEntry("door", new CctvCamera(async function* () {}), { metadata: {} })],
+  ]);
+  worker = new CctvWorker({
+    cameras,
+    counter: { countWindow: async () => defaultDecision },
+    load: async () => ({ state: "running", cameraId: null }),
+    save,
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  cameras.set("door", makeCameraEntry("door", new CctvCamera(async function* () {})));
+  const started = worker.control("start");
+  await vi.advanceTimersByTimeAsync(0);
+  release();
+  await started;
+  expect(saved).toEqual(["stopped", "running"]);
+});
+
+it("restores a session that an older version paused as stopped", async () => {
+  vi.useFakeTimers();
+  worker = new CctvWorker({
+    cameras: new Map([["door", makeCameraEntry("door", new CctvCamera(async function* () {}))]]),
+    counter: { countWindow: async () => defaultDecision },
+    load: async () => ({ state: "paused", cameraId: null }) as unknown as CountingSession,
+    save: async () => {},
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(worker.status().state).toBe("stopped");
+});

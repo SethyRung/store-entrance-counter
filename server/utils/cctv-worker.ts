@@ -168,7 +168,7 @@ export class CctvWorker {
   status(): CctvStatus {
     return {
       state: this.#session?.state ?? null,
-      camera: this.#overallCameraStatus(this.#entrance.cameras()),
+      camera: this.#overallCameraStatus(this.#runners.flatMap(({ monitor }) => monitor.cameras())),
       cameras: Array.from(this.options.cameras.values(), (entry) => ({
         id: entry.id,
         label: entry.label,
@@ -176,7 +176,7 @@ export class CctvWorker {
         viewSide: entry.metadata?.viewSide ?? "outside",
         calibrated: Boolean(entry.metadata?.doorGeometry),
       })),
-      countConfigured: this.#entrance.isReady(),
+      countConfigured: this.#runners.some(({ monitor }) => monitor.isReady()),
       config: this.#getConfig(),
       queue: this.#entranceRunner.queueStatus,
       ...this.#entrance.status(),
@@ -393,6 +393,7 @@ export class CctvWorker {
 
   reload(apply: () => void) {
     const task = this.#commands.then(async () => {
+      const schedules = this.#runners.map((runner) => runner.schedule());
       apply();
       if (this.#session && !this.#closed) {
         if (this.#session.state !== "stopped" && !this.#canRun()) {
@@ -401,7 +402,14 @@ export class CctvWorker {
           this.#abortRun();
           await this.options.save(stopped).catch(() => {});
         } else if (this.#session.state === "running") {
-          this.#startRunners();
+          // Restarting an unchanged runner would lose the footage of its current window.
+          const now = Date.now();
+          this.#runners.forEach((runner, index) => {
+            const schedule = runner.schedule();
+            if (schedule === schedules[index]) return;
+            if (schedule) runner.start(now);
+            else runner.stop();
+          });
         }
       }
       this.#entrance.clearError();
@@ -425,12 +433,13 @@ export class CctvWorker {
       this.#restoreAt = Infinity;
       void this.options.load().then(
         (session) => {
-          this.#session = {
-            state: session.state,
-            cameraId: null,
-          };
-          if (session.state === "running") {
-            this.#startRunners();
+          const state = session.state === "running" && this.#canRun() ? "running" : "stopped";
+          this.#session = { state, cameraId: null };
+          if (state === "running") this.#startRunners();
+          else if (session.state === "running") {
+            // In the command queue, so it can't overwrite a start that follows it.
+            const stopped = this.#session;
+            this.#commands = this.#commands.then(() => this.options.save(stopped)).catch(() => {});
           }
           void this.#entrance.refreshToday();
           void this.#tables.restore();

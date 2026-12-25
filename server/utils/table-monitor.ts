@@ -145,7 +145,7 @@ export class TableMonitor implements Monitor<TableMonitorConfig, TableAnalysis> 
     // Load before saving; loading afterwards would apply this check twice.
     await this.#openStoreDate(storeDate);
     await this.options.persistence?.save(storeDate, check);
-    this.#timeline.apply(check);
+    if (this.#storeDate === storeDate) this.#timeline.apply(check);
     this.#setError(error);
   }
 
@@ -160,9 +160,12 @@ export class TableMonitor implements Monitor<TableMonitorConfig, TableAnalysis> 
   }
 
   async #openStoreDate(storeDate: string) {
-    if (this.#storeDate === storeDate) return;
+    // A check that finishes after midnight must not bring back the previous day.
+    const isSettled = () =>
+      this.#storeDate === storeDate || this.#storeDateAt(Date.now()) !== storeDate;
+    if (isSettled()) return;
     const checks = (await this.options.persistence?.list(storeDate)) ?? [];
-    if (this.#storeDate === storeDate) return;
+    if (isSettled()) return;
     this.#storeDate = storeDate;
     this.#timeline = new TableTimeline(checks);
   }

@@ -612,14 +612,14 @@ useResizeObserver(canvasRef, drawCanvas);
               v-if="layer.id === activeLayerId && $slots['layer-name']"
               class="min-w-0 flex-1 pl-1"
             >
-              <slot name="layer-name" :layer="layer" />
+              <slot name="layer-name" :layer="layer" :disabled="!interactive" />
             </div>
             <span
               v-if="!drawing[layer.id] && !(layer.id === activeLayerId && $slots['layer-name'])"
               class="shrink-0 text-xs text-warning"
               >Not drawn</span
             >
-            <slot name="layer-action" :layer="layer">
+            <slot name="layer-action" :layer="layer" :disabled="!interactive">
               <UButton
                 v-if="drawing[layer.id]"
                 icon="i-lucide-trash-2"
@@ -636,7 +636,7 @@ useResizeObserver(canvasRef, drawCanvas);
         </ul>
 
         <div v-if="$slots['layers-footer']" class="border-t border-default p-2">
-          <slot name="layers-footer" />
+          <slot name="layers-footer" :disabled="!interactive" />
         </div>
       </div>
     </div>

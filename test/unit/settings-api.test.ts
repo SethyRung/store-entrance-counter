@@ -402,6 +402,30 @@ describe("settings API", () => {
     ]);
   });
 
+  it("keeps a camera that an older version switched off from counting", async () => {
+    const doorGeometry = {
+      box: { x: 0.2, y: 0.3, width: 0.4, height: 0.5 },
+      arrow: { fromX: 0.3, fromY: 0.7, toX: 0.3, toY: 0.4 },
+    };
+    const referenceImage = "data:image/jpeg;base64,/9j/2Q==";
+    const camera = { rtspUrl: "rtsp://camera.test/1", doorGeometry, referenceImage };
+    await putRequest({
+      version: 0,
+      cameras: [
+        { ...camera, id: "on", label: "On" },
+        { ...camera, id: "off", label: "Off" },
+      ],
+    });
+    await client.exec(`
+      UPDATE app_settings SET value = jsonb_set(
+        jsonb_set(value, '{cameraMetadata,off,enabledForCounting}', 'false'),
+        '{cameraMetadata,on,enabledForCounting}', 'true'
+      ) WHERE id = 1
+    `);
+    const { cameras } = (await (await getRequest()).json()).data;
+    expect(cameras).toMatchObject([{ doorGeometry }, { doorGeometry: null, referenceImage: null }]);
+  });
+
   it("keeps table zones when omitted, clears them explicitly, and allows one queue", async () => {
     const area = { box: { x: 0.1, y: 0.1, width: 0.3, height: 0.3 } };
     const table = { id: "zone_1", name: "Table 1", kind: "table", area };
@@ -433,7 +457,8 @@ describe("settings API", () => {
     expect(reloaderSpy.mock.lastCall?.[0].cameraMetadata.front.tableZones).toEqual([table, queue]);
 
     // The first queue comes from the saved row, not the request.
-    for (const zone of [{ ...queue, id: "zone_q2" }, table]) {
+    const sameName = { ...table, id: "zone_2", name: " table 1" };
+    for (const zone of [{ ...queue, id: "zone_q2", name: "Line" }, table, sameName]) {
       const conflict = await putRequest({
         version: 2,
         cameras: [front, { ...back, tableZones: [zone] }],

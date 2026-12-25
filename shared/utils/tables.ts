@@ -27,11 +27,22 @@ export const tableZonesSchema = z
   .array(tableZoneSchema)
   .max(MAX_TABLE_ZONES_PER_CAMERA, `Use at most ${MAX_TABLE_ZONES_PER_CAMERA} zones per camera.`);
 
+/** Names that differ only in case or outer spaces count as the same. */
+export function normalizeZoneName(name: string) {
+  return name.trim().toLowerCase();
+}
+
+export function hasDuplicateZoneName(zones: readonly Pick<TableZone, "name">[]): boolean {
+  return new Set(zones.map((zone) => normalizeZoneName(zone.name))).size !== zones.length;
+}
+
 export function findTableZoneConflict(zones: readonly TableZone[]): string | null {
   if (new Set(zones.map((zone) => zone.id)).size !== zones.length) return "Duplicate zone ID.";
   if (zones.filter((zone) => zone.kind === "queue").length > 1) {
     return "Mark only one queue area for the store.";
   }
+  // Gemini tells zones apart by name.
+  if (hasDuplicateZoneName(zones)) return "Give each table a different name.";
   return null;
 }
 

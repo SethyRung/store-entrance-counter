@@ -166,6 +166,18 @@ describe("areas past the frame edge", () => {
     expect(moveFrameTarget({ area: edge }, resize, -0.15, 0).area).toEqual(edge);
   });
 
+  it("accepts a point placed on the far edge of the margin", () => {
+    // The editor's own arithmetic, which rounds to slightly more than 1.15.
+    const edge = 1 * (1 + 2 * FRAME_MARGIN) - FRAME_MARGIN;
+    expect(edge).toBeGreaterThan(1 + FRAME_MARGIN);
+    const area = createPolygonArea([
+      { x: 0.8, y: 0.8 },
+      { x: edge, y: 0.8 },
+      { x: edge, y: edge },
+    ]);
+    expect(frameAreaSchema.safeParse(area).success).toBe(true);
+  });
+
   it("rejects saved areas that are hidden or beyond the margin", () => {
     const size = { y: 0.1, width: 0.1, height: 0.1 };
     expect(frameAreaSchema.safeParse({ box: { x: -0.12, ...size } }).success).toBe(false);

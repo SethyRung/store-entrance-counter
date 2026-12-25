@@ -44,6 +44,11 @@ export class MonitorRunner<Config = unknown, Result = unknown> {
     return { fps, retentionMs: (durationSec + overlapSec + BUFFER_MARGIN_SEC) * 1000 };
   }
 
+  /** Identifies the current timing, or null when there is nothing to run. */
+  schedule(): string | null {
+    return this.canRun() ? JSON.stringify(this.monitor.capturePlan(this.monitor.config())) : null;
+  }
+
   start(now: number) {
     this.#abort ??= new AbortController();
     this.#startedAt = now;

@@ -159,6 +159,32 @@ it("keeps the other cameras' readings when one fails", async () => {
   });
 });
 
+it("saves a check that finishes after midnight without bringing back the previous day", async () => {
+  let finish = (_readings: ZoneReading[]) => {};
+  const readTables = vi.fn<ReadTables>(() => new Promise((resolve) => (finish = resolve)));
+  const cameras = startWorker(readTables);
+  await settle();
+  await worker!.control("start");
+  const beforeMidnight = Date.UTC(2026, 11, 20, 23, 59, 58);
+  vi.setSystemTime(beforeMidnight);
+  for (const { camera } of cameras.values()) {
+    camera.frame = { data: Buffer.from("frame"), capturedAt: beforeMidnight };
+  }
+  vi.advanceTimersByTime(250);
+  await until(() => readTables.mock.calls.length === 1);
+
+  vi.setSystemTime(Date.UTC(2026, 11, 21, 0, 0, 1));
+  await persistence.save("2026-12-21", { checkedAt: Date.now(), readings: [] });
+  await worker!.reload(() => {});
+  const today = worker!.status().tables.lastCheckAt;
+  expect(today).toBe(Date.UTC(2026, 11, 21, 0, 0, 1));
+
+  finish([{ kind: "table", zoneId: "t1", state: "clean", people: 0 }]);
+  await settle();
+  await expect(persistence.list("2026-12-20")).resolves.toHaveLength(1);
+  expect(worker!.status().tables.lastCheckAt).toBe(today);
+});
+
 it("reports a missing frame, resets at store midnight, and needs a camera and a key", async () => {
   const readTables = vi.fn<ReadTables>(async () => [
     { kind: "table", zoneId: "t1", state: "clean", people: 0 },

@@ -106,7 +106,25 @@ const metrics = computed(() => {
 
           <template v-else-if="status && tables && camera">
             <UAlert
-              v-if="isRunning && tables.error"
+              v-if="!status.countConfigured"
+              color="warning"
+              variant="subtle"
+              icon="i-lucide-key-round"
+              title="Gemini API key missing"
+              description="Save a Gemini API key in Settings before starting."
+              orientation="horizontal"
+              :actions="[
+                {
+                  label: 'Open Settings',
+                  icon: 'i-lucide-settings',
+                  color: 'neutral',
+                  variant: 'outline',
+                  to: '/settings',
+                },
+              ]"
+            />
+            <UAlert
+              v-else-if="isRunning && tables.error"
               color="warning"
               variant="subtle"
               icon="i-lucide-triangle-alert"

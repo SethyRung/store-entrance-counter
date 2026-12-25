@@ -28,7 +28,13 @@ const isFull = computed(() => drafts.value.length >= MAX_TABLE_ZONES_PER_CAMERA)
 const queueExists = computed(() =>
   [...props.otherZones, ...drafts.value].some((zone) => zone.kind === "queue"),
 );
-const hasUnnamed = computed(() => drafts.value.some((draft) => !draft.name.trim()));
+const applyBlocker = computed(() => {
+  if (drafts.value.some((draft) => !draft.name.trim())) return "Every table needs a name.";
+  if (hasDuplicateZoneName([...props.otherZones, ...drafts.value])) {
+    return "Give each table a different name.";
+  }
+  return undefined;
+});
 
 function newDraft(kind: TableZoneKind) {
   return createTableZoneDraft(
@@ -70,10 +76,10 @@ watch(open, (isOpen) => {
     :initial-drawing="initialDrawing"
     :fallback-image="initialReferenceImage"
     layers-label="Tables & queue"
-    :apply-blocker="hasUnnamed ? 'Every table needs a name.' : undefined"
+    :apply-blocker="applyBlocker"
     @apply="onApply"
   >
-    <template #layer-name="{ layer }">
+    <template #layer-name="{ layer, disabled }">
       <UInput
         v-for="draft in drafts.filter(({ id }) => id === layer.id)"
         :key="draft.id"
@@ -82,12 +88,13 @@ watch(open, (isOpen) => {
         :color="draft.name.trim() ? 'neutral' : 'error'"
         :highlight="!draft.name.trim()"
         maxlength="40"
+        :disabled="disabled"
         size="sm"
         class="w-full"
       />
     </template>
 
-    <template #layer-action="{ layer }">
+    <template #layer-action="{ layer, disabled }">
       <UButton
         icon="i-lucide-trash-2"
         :aria-label="`Delete ${layer.label}`"
@@ -95,12 +102,12 @@ watch(open, (isOpen) => {
         variant="ghost"
         size="xs"
         square
-        :disabled="drafts.length === 1"
+        :disabled="disabled || drafts.length === 1"
         @click="deleteZone(layer.id)"
       />
     </template>
 
-    <template #layers-footer>
+    <template #layers-footer="{ disabled }">
       <div class="grid grid-cols-2 gap-2">
         <UButton
           icon="i-lucide-plus"
@@ -110,7 +117,7 @@ watch(open, (isOpen) => {
           variant="outline"
           size="sm"
           block
-          :disabled="isFull"
+          :disabled="disabled || isFull"
           @click="addZone('table')"
         />
         <UButton
@@ -121,7 +128,7 @@ watch(open, (isOpen) => {
           variant="outline"
           size="sm"
           block
-          :disabled="isFull || queueExists"
+          :disabled="disabled || isFull || queueExists"
           @click="addZone('queue')"
         />
       </div>

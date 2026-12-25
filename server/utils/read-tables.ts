@@ -113,20 +113,20 @@ async function readTables(
     blockedMessage: "Gemini blocked the table image.",
   });
 
+  let answered = false;
   const readings = zones.map((zone, index): ZoneReading => {
     const score = peopleSchema.safeParse(answers[`people_${index}`]);
     const people = score.success
       ? pickArgmaxScore(score.data.probabilities, PEOPLE_CRITERIA.length).level
       : null;
+    answered ||= score.success;
     if (zone.kind === "queue") return { kind: "queue", zoneId: zone.id, people };
     const answer = stateSchema.safeParse(answers[`state_${index}`]);
+    answered ||= answer.success;
     const state =
       answer.success && answer.data.confidence >= MIN_STATE_CONFIDENCE ? answer.data.choice : null;
     return { kind: "table", zoneId: zone.id, state, people };
   });
-  const answered = zones.some(
-    (_, index) => answers[`people_${index}`] || answers[`state_${index}`],
-  );
   if (!answered) {
     throw createError({
       statusCode: 502,
