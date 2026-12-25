@@ -2,9 +2,15 @@
 import type { DropdownMenuItem, NavigationMenuItem } from "@nuxt/ui";
 
 const { user, signOut } = useUserSession();
-const { status, forbidden } = useCctvStatus();
+const { status, forbidden, startStream, stopStream } = useCctvStatus();
 
 const isAdmin = computed(() => isAdminUser(user.value) && !forbidden.value);
+
+// The Start/Stop button and Live badge appear on every page.
+onMounted(() => {
+  if (isAdmin.value) startStream();
+});
+onBeforeUnmount(stopStream);
 
 const liveBadge = computed(() => {
   if (!isAdmin.value) return undefined;

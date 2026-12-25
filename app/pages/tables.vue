@@ -1,19 +1,8 @@
 <script setup lang="ts">
 useHead({ title: "Table Diary — Store Monitor" });
 
-const toast = useToast();
 const { user } = useUserSession();
-const {
-  status,
-  loading,
-  controlling,
-  forbidden,
-  error,
-  fetchStatus,
-  sendControl,
-  startStream,
-  stopStream,
-} = useCctvStatus();
+const { status, loading, forbidden, error, fetchStatus } = useCctvStatus();
 
 const isAdmin = computed(() => isAdminUser(user.value) && !forbidden.value);
 
@@ -68,24 +57,6 @@ const metrics = computed(() => {
     },
   ];
 });
-
-const isStopped = computed(() => Boolean(status.value) && !isRunning.value);
-
-async function handleControl(action: CountingAction) {
-  const res = await sendControl(action);
-  if (res.ok) return;
-  toast.add({
-    title: `Could not ${action} monitoring`,
-    description: res.error.message,
-    color: "error",
-    icon: "i-lucide-circle-alert",
-  });
-}
-
-onMounted(() => {
-  if (isAdmin.value) startStream();
-});
-onBeforeUnmount(stopStream);
 </script>
 
 <template>
@@ -97,6 +68,7 @@ onBeforeUnmount(stopStream);
         </template>
 
         <template #right>
+          <CctvSessionToggle v-if="isAdmin" />
           <UButton
             v-if="isAdmin"
             icon="i-lucide-refresh-cw"
@@ -134,25 +106,7 @@ onBeforeUnmount(stopStream);
 
           <template v-else-if="status && tables && camera">
             <UAlert
-              v-if="isStopped"
-              color="neutral"
-              variant="subtle"
-              icon="i-lucide-circle-stop"
-              title="Monitoring is stopped"
-              description="Table states update only while monitoring runs. This also controls entrance counting."
-              orientation="horizontal"
-              :actions="[
-                {
-                  label: 'Start',
-                  icon: 'i-lucide-play',
-                  color: 'primary',
-                  loading: controlling,
-                  onClick: () => handleControl('start'),
-                },
-              ]"
-            />
-            <UAlert
-              v-else-if="tables.error"
+              v-if="isRunning && tables.error"
               color="warning"
               variant="subtle"
               icon="i-lucide-triangle-alert"

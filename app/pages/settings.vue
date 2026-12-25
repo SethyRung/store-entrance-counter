@@ -334,6 +334,8 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm("Leave with unsaved sett
               :disabled="!serverSettings?.encryptionReady || !dirty || !!loadError"
             />
 
+            <CctvSessionToggle />
+
             <UButton
               icon="i-lucide-refresh-cw"
               color="neutral"

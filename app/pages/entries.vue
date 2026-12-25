@@ -338,6 +338,7 @@ function exportCsv() {
 
         <template #right>
           <template v-if="isAdmin">
+            <CctvSessionToggle />
             <UTooltip text="Log Entries">
               <UButton
                 icon="i-lucide-plus"
