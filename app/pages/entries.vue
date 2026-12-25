@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { parseDate, type DateValue } from "@internationalized/date";
 
-useHead({ title: "Daily Entries — Entrance Counter" });
+useHead({ title: "Daily Entries — Store Monitor" });
 
 const route = useRoute();
 const router = useRouter();

@@ -1,4 +1,4 @@
-# Store Entrance Counter
+# Store Monitor
 
 ## Language
 

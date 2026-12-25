@@ -1,7 +1,7 @@
 <script setup lang="ts">
 definePageMeta({ layout: "empty" });
 
-useHead({ title: "Sign in — Entrance Counter" });
+useHead({ title: "Sign in — Store Monitor" });
 </script>
 
 <template>
@@ -15,10 +15,10 @@ useHead({ title: "Sign in — Entrance Counter" });
         <div
           class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-inverted dark:bg-elevated"
         >
-          <img src="/entrance-counter-mark.png" width="32" height="32" alt="" />
+          <img src="/store-monitor-mark.png" width="32" height="32" alt="" />
         </div>
         <div>
-          <h1 class="text-lg font-semibold text-highlighted">Entrance Counter</h1>
+          <h1 class="text-lg font-semibold text-highlighted">Store Monitor</h1>
           <p class="text-xs text-muted">CCTV Traffic &amp; Daily Entry Operations</p>
         </div>
       </div>

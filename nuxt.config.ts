@@ -9,7 +9,7 @@ export default defineNuxtConfig({
 
   app: {
     head: {
-      title: "Entrance Counter | CCTV Traffic & Automation",
+      title: "Store Monitor | CCTV Traffic & Automation",
     },
   },
 

@@ -4,6 +4,7 @@ export function settingsEncryptionKey(appSecret: string) {
   if (appSecret.length < 32)
     throw new Error("Set a persistent NUXT_APP_SECRET of at least 32 characters.");
   return Buffer.from(
+    // Keeps the old project name: changing it would make saved settings unreadable.
     hkdfSync("sha256", appSecret, "nuxt", "store-entrance-counter:cctv-settings:v1", 32),
   );
 }

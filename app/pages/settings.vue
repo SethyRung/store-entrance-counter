@@ -3,7 +3,7 @@ import type { FormErrorEvent, TabsItem } from "@nuxt/ui";
 import { z } from "zod";
 import type { CameraFormRow } from "~/components/settings/CamerasCard.vue";
 
-useHead({ title: "Settings — Entrance Counter", meta: [{ name: "robots", content: "noindex" }] });
+useHead({ title: "Settings — Store Monitor", meta: [{ name: "robots", content: "noindex" }] });
 
 const toast = useToast();
 const { user } = useUserSession();

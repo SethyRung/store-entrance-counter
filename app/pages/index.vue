@@ -1,5 +1,5 @@
 <script setup lang="ts">
-useHead({ title: "Live Monitor — Entrance Counter" });
+useHead({ title: "Live Monitor — Store Monitor" });
 
 const toast = useToast();
 const { user } = useUserSession();

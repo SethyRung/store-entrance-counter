@@ -1,6 +1,6 @@
-# Store Entrance Counter
+# Store Monitor
 
-Use Store Entrance Counter to count walk-ins through a single store entrance, monitor live cameras, and review or export daily totals. Several cameras can cover the same doorway from different angles.
+Use Store Monitor to count walk-ins through a single store entrance, monitor live cameras, and review or export daily totals. Several cameras can cover the same doorway from different angles.
 
 ## Sign in
 
