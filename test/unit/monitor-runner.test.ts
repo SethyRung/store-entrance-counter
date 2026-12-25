@@ -31,6 +31,9 @@ function makeMonitor(overrides: Partial<Monitor> = {}) {
 }
 
 const limits = { maxConcurrent: 1, maxPending: 1, onQueueChange: () => {} };
+const offsets = (windows: MonitorWindow[]) =>
+  windows.map(({ startMs, endMs }) => [startMs - START, endMs - START]);
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(START);
@@ -38,6 +41,37 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+it("keeps windows contiguous when ticks run late", async () => {
+  const { monitor, windows } = makeMonitor();
+  const runner = new MonitorRunner(monitor, { ...limits, maxConcurrent: 5 });
+  runner.start(START);
+  runner.tick(START + 9_999);
+  runner.tick(START + 10_240);
+  runner.tick(START + 20_130);
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(offsets(windows)).toEqual([
+    [0, 10_000],
+    [10_000, 20_000],
+  ]);
+  expect(windows.map((window) => window.overlapSec)).toEqual([0, 2]);
+});
+
+it("resumes from the current time after a long stall", async () => {
+  const { monitor, windows } = makeMonitor();
+  const runner = new MonitorRunner(monitor, { ...limits, maxConcurrent: 5 });
+  runner.start(START);
+  runner.tick(START + 65_000);
+  runner.tick(START + 65_250);
+  runner.tick(START + 75_000);
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(offsets(windows)).toEqual([
+    [0, 10_000],
+    [65_000, 75_000],
+  ]);
 });
 
 it("gives each monitor its own queue", async () => {
