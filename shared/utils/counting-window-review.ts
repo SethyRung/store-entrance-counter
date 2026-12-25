@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { CountingWindowRecord } from "#shared/types/counter";
 
-export const REVIEWABLE_WINDOW_STATUSES = ["skipped", "dropped"] as const;
+export const REVIEWABLE_WINDOW_STATUSES = ["skipped", "dropped", "error"] as const;
 
 export const countingWindowCorrectionSchema = z.strictObject({
   entries: z.int32().nonnegative(),

@@ -51,7 +51,7 @@ Repeat this for each camera that will contribute to the count.
 
 - Open **Daily Entries** and choose a date range with the presets or **From** and **To**.
 - Review **Counting Windows** to see which cameras contributed and how each window scored. Use the status filter to search the full date range.
-- Select **Review queue** to find skipped, dropped, and over-limit windows. Choose **Review**, fill in the missing walk-in or walk-out counts you can confirm, enter a reason, then save. Select **Already included in the daily total** if a previous edit accounted for those walk-ins.
+- Select **Review queue** to find skipped, dropped, failed, and over-limit windows. Choose **Review**, fill in the missing walk-in or walk-out counts you can confirm, enter a reason, then save. Select **Already included in the daily total** if a previous edit accounted for those walk-ins.
 - Click **Log Entries** to enter a confirmed total, or edit an existing day. Check the **Store local date** and click **Save Total**. This replaces the total for that day. Future automated counts for the same date are added to it.
 - Click **Export CSV** to download the daily totals in the selected date range.
 
@@ -63,7 +63,7 @@ Repeat this for each camera that will contribute to the count.
 | A camera has no preview               | Check the device IP, port, credentials, channel, and stream. The app server needs network access to the recorder. Try **Retry stream** after saving a correction.                                    |
 | Calibration tools are unavailable     | Load a fresh snapshot or upload a clean frame from that camera. A saved annotated reference is read-only.                                                                                            |
 | The count misses or repeats crossings | Check that the doorway area covers the threshold, the IN arrow or area points into the store, and every enabled camera shows the same doorway. Review **Scored Clip Windows** for the affected time. |
-| **Window scoring failed**             | Read the latest error in **Window Telemetry** and check the Gemini key or service response.                                                                                                          |
+| **Window scoring failed**             | Read the latest error in **Window Telemetry** and check the Gemini key or service response. Temporary Gemini errors are retried; windows that still fail go to the **Review queue**.                 |
 
 ## Local installation
 

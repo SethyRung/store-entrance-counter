@@ -37,7 +37,7 @@ Only `test/unit/` exists. Vitest also defines `nuxt` and `e2e` projects, but the
 3. **`monitor-runner.ts`** and **`scoring-queue.ts`**: close a window every `clipDurationSec` with `clipOverlapSec` of earlier footage as context, then run it with bounded concurrency. Window ends follow the schedule, not the tick time, so windows stay contiguous. No frames → `skipped`; full queue → `dropped`.
 4. **`entrance-monitor.ts`**: inserts the row as `scoring`, encodes each camera's clip, calls the counter, persists the result, and tracks today's totals.
 5. **`clip-encoder.ts`**: burns in `[CONTEXT]`/`[COUNT]` labels and the monitor's overlay (`doorway-clip-overlay.ts` for the entrance). The overlay falls back from SVG (`rsvg-convert`) to box only; `overlayMode` tells the prompt what is actually drawn, so keep the two in sync.
-6. **`count-entrance-window.ts`**: sends all camera angles in one request, so a crossing seen by several cameras is counted once. Entries and exits are parsed independently; one direction may be `null` with an `errorMessage` while the window is still `scored`. Calls go through `decision-client.ts`, which owns the model name and the deadline.
+6. **`count-entrance-window.ts`**: sends all camera angles in one request, so a crossing seen by several cameras is counted once. Entries and exits are parsed independently; one direction may be `null` with an `errorMessage` while the window is still `scored`. Calls go through `decision-client.ts`, which owns the model name, retries, and the deadline.
 
 ### Adding a monitor
 

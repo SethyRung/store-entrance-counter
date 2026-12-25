@@ -203,7 +203,24 @@ it("filters the entire date range before counting matches and paginating", async
   expect(page.data).toMatchObject({ items: [{ id: "older-error" }], total: 2, hasMore: false });
 
   const queue = await (await request("?status=needs-review&from=2026-12-20&limit=1")).json();
-  expect(queue.data).toMatchObject({ items: [{ id: "over-limit" }], total: 2, hasMore: true });
+  expect(queue.data).toMatchObject({ items: [{ id: "over-limit" }], total: 4, hasMore: true });
+});
+
+it("queues failed windows for review and adds their confirmed counts to the daily total", async () => {
+  const failed = crypto.randomUUID();
+  await db.insert(countingWindows).values({
+    ...windowFixture(failed, "error"),
+    errorMessage: "Gemini could not analyze the entrance video window.",
+  });
+  expect((await (await request("?status=needs-review")).json()).data.items).toMatchObject([
+    { id: failed },
+  ]);
+
+  const correction = { entries: 4, exits: 1, reason: "Checked recorder", alreadyIncluded: false };
+  expect((await correct(failed, correction)).status).toBe(200);
+  expect(await db.select().from(dailyCustomerCounts)).toMatchObject([{ entries: 4 }]);
+  expect(await getDailyTraffic("2026-12-20")).toEqual({ exits: 1, estimatedOccupancy: 3 });
+  expect((await (await request("?status=needs-review")).json()).data.total).toBe(0);
 });
 
 it("commits scoring and its daily increment together and applies each window once", async () => {

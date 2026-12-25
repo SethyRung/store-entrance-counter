@@ -15,13 +15,19 @@ export async function requestDecision(options: {
 }): Promise<NonNullable<Decisions.CreateDecisionResponse["answers"]>> {
   options.signal?.throwIfAborted();
   const ai = new GoogleGenAI({ apiKey: options.apiKey, apiVersion: "v1beta" });
+  // One deadline covers every attempt, so retries can't hold a scoring slot longer.
   const deadline = AbortSignal.timeout(DECISION_TIMEOUT_MS);
   try {
     const response = await ai.decisions.create(
       { model: DECISION_MODEL, input: options.input, questions: options.questions },
       {
         timeout_ms: DECISION_TIMEOUT_MS,
-        retries: { strategy: "none" },
+        retries: {
+          strategy: "attempt-count-backoff",
+          maxRetries: 2,
+          backoff: { initialInterval: 1000, maxInterval: 10_000, exponent: 2 },
+          retryConnectionErrors: true,
+        },
         signal: options.signal ? AbortSignal.any([options.signal, deadline]) : deadline,
       },
     );

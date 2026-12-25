@@ -8,7 +8,7 @@ A time interval in which the store counts people crossing into the entrance. Cam
 
 **Review queue**
 
-Skipped, dropped, and over-limit counting windows in the selected date range that still need an operator’s confirmed count.
+Skipped, dropped, failed, and over-limit counting windows in the selected date range that still need an operator’s confirmed count.
 
 **Window correction**
 
