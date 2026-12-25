@@ -14,7 +14,7 @@ useHead({
 </script>
 
 <template>
-  <UApp :toaster="{ position: 'top-right' }">
+  <UApp>
     <NuxtLayout>
       <NuxtPage :key="sessionOwner" />
     </NuxtLayout>
