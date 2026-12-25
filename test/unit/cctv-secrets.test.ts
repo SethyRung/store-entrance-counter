@@ -44,6 +44,8 @@ it("stores camera URLs and the Gemini key outside the readable settings alongsid
       doorNotes: "Main glass entrance",
       doorGeometry,
       referenceImage: "data:image/jpeg;base64,/9j/2Q==",
+      tableZones: [],
+      tableReferenceImage: null,
     },
   };
   const input = settingsInput.parse({
@@ -51,6 +53,7 @@ it("stores camera URLs and the Gemini key outside the readable settings alongsid
     geminiApiKey: "example-gemini-key",
     cameraMetadata,
     counting,
+    tableDiary: { checkIntervalSec: 45 },
   });
   const key = settingsEncryptionKey("a".repeat(32));
   const record = protectSettings(input, key);
@@ -58,6 +61,7 @@ it("stores camera URLs and the Gemini key outside the readable settings alongsid
     cameraIds: ["entrance"],
     cameraMetadata,
     counting: { ...counting, storeCapacity: null },
+    tableDiary: { checkIntervalSec: 45 },
   });
   expect(JSON.stringify(record)).not.toContain("example-gemini-key");
   expect(revealSettings(record, key)).toEqual(input);

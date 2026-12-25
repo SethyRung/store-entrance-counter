@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { CountingConfigSummary } from "#shared/types/counter";
+import type { TableDiaryConfig } from "#shared/types/tables";
 import { rtspChannelSchema, rtspConnectionSchema } from "#shared/utils/rtsp-url";
 import {
   DEFAULT_COUNTING_CONFIG,
@@ -11,6 +12,7 @@ import {
   storedCameraMetadataSchema,
   type CameraCountingMetadata,
 } from "#shared/utils/settings";
+import { DEFAULT_TABLE_DIARY_CONFIG, tableDiaryConfigSchema } from "#shared/utils/tables";
 import type { appSettings } from "#server/db/schema";
 import { decryptSettingSecret, encryptSettingSecret } from "#server/utils/cctv-secrets";
 
@@ -25,6 +27,7 @@ export const settingsInput = z.strictObject({
   cameraChannels: cameraChannelsSchema.optional(),
   cameraMetadata: z.record(cameraIdSchema, storedCameraMetadataSchema).optional(),
   counting: countingConfigSchema.optional(),
+  tableDiary: tableDiaryConfigSchema.optional(),
 });
 
 // Non-strict so legacy rows that still include geminiMode continue to parse cleanly.
@@ -34,6 +37,7 @@ export const storedSettingsSchema = z.object({
   cameraChannels: cameraChannelsSchema.optional(),
   cameraMetadata: z.record(cameraIdSchema, storedCameraMetadataSchema).optional(),
   counting: countingConfigSchema.optional(),
+  tableDiary: tableDiaryConfigSchema.optional(),
 });
 type SettingsRecord = Pick<typeof appSettings.$inferSelect, "value" | "secrets">;
 
@@ -45,6 +49,7 @@ export function protectSettings(
     cameraLabels?: Readonly<Record<string, string>>;
     cameraMetadata?: Readonly<Record<string, CameraCountingMetadata>>;
     counting?: CountingConfigSummary;
+    tableDiary?: TableDiaryConfig;
   },
 ): SettingsRecord {
   const secrets = Object.fromEntries(
@@ -83,6 +88,7 @@ export function protectSettings(
           }
         : {}),
       counting,
+      tableDiary: options?.tableDiary ?? input.tableDiary ?? { ...DEFAULT_TABLE_DIARY_CONFIG },
     },
     secrets,
   };
@@ -112,6 +118,7 @@ export function revealSettings(record: SettingsRecord, key: Buffer) {
     cameras,
     cameraMetadata,
     counting: parsed.counting ?? { ...DEFAULT_COUNTING_CONFIG },
+    tableDiary: parsed.tableDiary ?? { ...DEFAULT_TABLE_DIARY_CONFIG },
     geminiApiKey,
     globalRtsp,
     cameraChannels: parsed.cameraChannels,

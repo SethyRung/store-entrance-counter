@@ -3,6 +3,7 @@ import { db } from "hub:db";
 import { and, eq } from "drizzle-orm";
 import { createError } from "h3";
 import type { CountingConfigSummary } from "#shared/types/counter";
+import type { TableDiaryConfig } from "#shared/types/tables";
 import { buildChannelRtspUrl } from "#shared/utils/rtsp-url";
 import {
   DEFAULT_COUNTING_CONFIG,
@@ -12,6 +13,7 @@ import {
   type CameraCountingMetadata,
   type SettingsUpdateInput,
 } from "#shared/utils/settings";
+import { DEFAULT_TABLE_DIARY_CONFIG, findTableZoneConflict } from "#shared/utils/tables";
 import { appSettings } from "#server/db/schema";
 import { settingsEncryptionKey } from "#server/utils/cctv-secrets";
 import {
@@ -27,6 +29,7 @@ export interface RuntimeAppSettings {
   cameraLabels?: Record<string, string>;
   cameraMetadata: Record<string, CameraCountingMetadata>;
   counting: CountingConfigSummary;
+  tableDiary: TableDiaryConfig;
   geminiApiKey?: string;
 }
 
@@ -59,11 +62,12 @@ export async function loadAppSettings(): Promise<RuntimeAppSettings> {
       cameraLabels: {},
       cameraMetadata: {},
       counting: { ...DEFAULT_COUNTING_CONFIG },
+      tableDiary: { ...DEFAULT_TABLE_DIARY_CONFIG },
     };
   }
 
   try {
-    const { cameras, cameraMetadata, counting, geminiApiKey } = revealSettings(
+    const { cameras, cameraMetadata, counting, tableDiary, geminiApiKey } = revealSettings(
       row,
       settingsEncryptionKey(getAppSecret()),
     );
@@ -72,6 +76,7 @@ export async function loadAppSettings(): Promise<RuntimeAppSettings> {
       cameras,
       cameraMetadata,
       counting,
+      tableDiary,
       geminiApiKey,
       cameraIds,
       cameraLabels: cameraLabels ?? {},
@@ -93,6 +98,7 @@ function formatAdminSettings(
       hasGeminiApiKey: false,
       hasGlobalRtsp: false,
       counting: { ...DEFAULT_COUNTING_CONFIG },
+      tableDiary: { ...DEFAULT_TABLE_DIARY_CONFIG },
       cameras: [],
       version: 0,
       encryptionReady,
@@ -115,6 +121,7 @@ function formatAdminSettings(
     hasGeminiApiKey: Boolean(row.secrets["gemini:api-key"]),
     hasGlobalRtsp: Boolean(row.secrets[GLOBAL_RTSP_KEY]),
     counting: parsed.data.counting ?? { ...DEFAULT_COUNTING_CONFIG },
+    tableDiary: parsed.data.tableDiary ?? { ...DEFAULT_TABLE_DIARY_CONFIG },
     cameras: parsed.data.cameraIds.map((id) => {
       const meta = normalizeCameraMetadata(metadataMap[id]);
       const channel = parsed.data.cameraChannels?.[id];
@@ -129,6 +136,8 @@ function formatAdminSettings(
         doorGeometry: meta.doorGeometry,
         hasReferenceImage: Boolean(meta.referenceImage),
         referenceImage: meta.referenceImage,
+        tableZones: meta.tableZones,
+        tableReferenceImage: meta.tableReferenceImage,
       };
     }),
     version: row.version,
@@ -251,14 +260,28 @@ export async function saveAdminSettings(
           ? cam.doorGeometry
           : (prevMeta?.doorGeometry ?? null);
 
+    const tableZones = cam.tableZones ?? prevMeta?.tableZones ?? [];
+
     cameraMetadata[id] = {
       enabledForCounting: cam.enabledForCounting,
       viewSide: cam.viewSide,
       doorNotes: cam.doorNotes,
       doorGeometry: nextDoorGeometry,
       referenceImage: nextReferenceImage,
+      tableZones,
+      tableReferenceImage: tableZones.length
+        ? (cam.tableReferenceImage ?? prevMeta?.tableReferenceImage ?? null)
+        : null,
     };
   }
+
+  // Checked here because zones omitted from the request are kept from the saved row.
+  const zoneConflict = findTableZoneConflict(
+    Object.values(cameraMetadata).flatMap((meta) => meta.tableZones),
+  );
+  if (zoneConflict) throw createError({ statusCode: 400, statusMessage: zoneConflict });
+
+  const tableDiary = input.tableDiary ?? existing?.tableDiary ?? { ...DEFAULT_TABLE_DIARY_CONFIG };
 
   const nextRuntimeSettings: RuntimeAppSettings = {
     cameras: mergedCameras,
@@ -266,12 +289,13 @@ export async function saveAdminSettings(
     cameraLabels,
     cameraMetadata,
     counting: input.counting,
+    tableDiary,
     geminiApiKey: nextGeminiApiKey,
   };
   const protectedRecord = protectSettings(
     { ...nextRuntimeSettings, globalRtsp, cameraChannels: Object.fromEntries(cameraChannels) },
     key,
-    { cameraOrder: cameraIds, cameraLabels, cameraMetadata, counting: input.counting },
+    { cameraOrder: cameraIds, cameraLabels, cameraMetadata, counting: input.counting, tableDiary },
   );
 
   const [saved] =

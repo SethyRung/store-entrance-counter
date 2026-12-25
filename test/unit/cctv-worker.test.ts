@@ -9,7 +9,11 @@ import type {
 import type { WindowPersistence } from "#server/utils/entrance-monitor";
 import type { CameraRuntimeEntry } from "#server/utils/monitor";
 import type { CountingWindowRecord } from "#shared/types/counter";
-import { DEFAULT_COUNTING_CONFIG, type CameraCountingMetadata } from "#shared/utils/settings";
+import {
+  DEFAULT_COUNTING_CONFIG,
+  normalizeCameraMetadata,
+  type CameraCountingMetadata,
+} from "#shared/utils/settings";
 
 const defaultDecision: EntranceWindowDecisionResult = {
   hasEntry: true,
@@ -33,15 +37,7 @@ function makeCameraEntry(
     id,
     label: options?.label ?? id,
     camera,
-    metadata: options?.metadata
-      ? {
-          enabledForCounting: options.metadata.enabledForCounting ?? true,
-          viewSide: options.metadata.viewSide ?? "outside",
-          doorNotes: options.metadata.doorNotes ?? "",
-          doorGeometry: options.metadata.doorGeometry ?? null,
-          referenceImage: options.metadata.referenceImage ?? null,
-        }
-      : undefined,
+    metadata: options?.metadata && normalizeCameraMetadata(options.metadata),
   };
 }
 

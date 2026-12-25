@@ -10,6 +10,7 @@ import type { EntranceWindowCounter } from "#server/utils/count-entrance-window"
 import type { CameraRuntimeEntry } from "#server/utils/monitor";
 import { ApiResponseCode } from "#shared/types/response";
 import { CAMERA_ID_PATTERN, DEFAULT_COUNTING_CONFIG } from "#shared/utils/settings";
+import { DEFAULT_TABLE_DIARY_CONFIG } from "#shared/utils/tables";
 
 const client = new PGlite();
 const db = drizzle({ client });
@@ -246,9 +247,12 @@ describe("settings API", () => {
           doorNotes: "Double glass doors",
           doorGeometry,
           referenceImage,
+          tableZones: [],
+          tableReferenceImage: null,
         },
       },
       counting,
+      tableDiary: DEFAULT_TABLE_DIARY_CONFIG,
       geminiApiKey: geminiKey,
     });
 
@@ -361,6 +365,7 @@ describe("settings API", () => {
     expect(legacyGet.status).toBe(200);
     expect((await legacyGet.json()).data).toMatchObject({
       counting: DEFAULT_COUNTING_CONFIG,
+      tableDiary: DEFAULT_TABLE_DIARY_CONFIG,
       cameras: [
         {
           id: "Cam-02",
@@ -399,6 +404,55 @@ describe("settings API", () => {
       ["Cam-02", "South Entrance"],
       ["201", "Stream 201"],
     ]);
+  });
+
+  it("keeps table zones when omitted, clears them explicitly, and allows one queue", async () => {
+    const area = { box: { x: 0.1, y: 0.1, width: 0.3, height: 0.3 } };
+    const table = { id: "zone_1", name: "Table 1", kind: "table", area };
+    const queue = { id: "zone_q", name: "Queue", kind: "queue", area };
+    const tableReferenceImage = "data:image/jpeg;base64,/9j/2Q==";
+    const front = { id: "front", label: "Front" };
+    const back = { id: "back", label: "Back" };
+
+    const created = await putRequest({
+      version: 0,
+      tableDiary: { checkIntervalSec: 60 },
+      cameras: [
+        {
+          ...front,
+          rtspUrl: "rtsp://camera.test/1",
+          tableZones: [table, queue],
+          tableReferenceImage,
+        },
+        { ...back, rtspUrl: "rtsp://camera.test/2" },
+      ],
+    });
+    expect(created.status).toBe(200);
+
+    const kept = await putRequest({ version: 1, cameras: [front, back] });
+    expect((await kept.json()).data).toMatchObject({
+      tableDiary: { checkIntervalSec: 60 },
+      cameras: [{ tableZones: [table, queue], tableReferenceImage }, { tableZones: [] }],
+    });
+    expect(reloaderSpy.mock.lastCall?.[0].cameraMetadata.front.tableZones).toEqual([table, queue]);
+
+    // The first queue comes from the saved row, not the request.
+    for (const zone of [{ ...queue, id: "zone_q2" }, table]) {
+      const conflict = await putRequest({
+        version: 2,
+        cameras: [front, { ...back, tableZones: [zone] }],
+      });
+      expect(conflict.status).toBe(400);
+    }
+
+    const cleared = await putRequest({
+      version: 2,
+      cameras: [{ ...front, tableZones: [] }, back],
+    });
+    expect((await cleared.json()).data.cameras[0]).toMatchObject({
+      tableZones: [],
+      tableReferenceImage: null,
+    });
   });
 
   it("rejects stale version conflicts, malformed payloads, and non-admin callers", async () => {

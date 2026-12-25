@@ -419,6 +419,23 @@ watch(model, (next) => {
   drawing.value = next;
   resetTool();
 });
+watch(
+  () => props.layers.map((layer) => layer.id),
+  (ids, previous) => {
+    if (ids.join() === previous.join()) return;
+    if (previous.some((id) => !ids.includes(id))) {
+      drawing.value = Object.fromEntries(
+        Object.entries(drawing.value).filter(([id]) => ids.includes(id)),
+      );
+      resetTool();
+    }
+    const added = ids.find((id) => !previous.includes(id));
+    if (added) {
+      activeTool.value = "edit";
+      selectLayer(added);
+    }
+  },
+);
 watch(polygonDraft, (points) => (drafting.value = points.length > 0), {
   flush: "sync",
   immediate: true,

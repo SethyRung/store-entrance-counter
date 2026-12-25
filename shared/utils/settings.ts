@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { CameraViewSide, CountingConfigSummary, DoorwayGeometry } from "#shared/types/counter";
+import type { TableDiaryConfig, TableZone } from "#shared/types/tables";
 import {
   frameAreaFields,
   frameArrowSchema,
@@ -8,6 +9,7 @@ import {
   polygonBoundsError,
 } from "#shared/utils/frame-shape";
 import { rtspChannelSchema, rtspConnectionSchema } from "#shared/utils/rtsp-url";
+import { tableDiaryConfigSchema, tableZonesSchema } from "#shared/utils/tables";
 
 export const CAMERA_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
 export const MAX_CAMERAS = 16;
@@ -116,6 +118,8 @@ export interface CameraCountingMetadata {
   doorNotes: string;
   doorGeometry: DoorwayGeometry | null;
   referenceImage: string | null;
+  tableZones: TableZone[];
+  tableReferenceImage: string | null;
 }
 
 export const storedCameraMetadataSchema = z.object({
@@ -124,6 +128,8 @@ export const storedCameraMetadataSchema = z.object({
   doorNotes: z.string().trim().max(300).default(""),
   doorGeometry: doorwayGeometrySchema.nullable().optional(),
   referenceImage: referenceImageSchema,
+  tableZones: tableZonesSchema.optional(),
+  tableReferenceImage: referenceImageSchema,
 });
 
 export function defaultCameraMetadata(): CameraCountingMetadata {
@@ -133,17 +139,13 @@ export function defaultCameraMetadata(): CameraCountingMetadata {
     doorNotes: "",
     doorGeometry: null,
     referenceImage: null,
+    tableZones: [],
+    tableReferenceImage: null,
   };
 }
 
 export function normalizeCameraMetadata(
-  input?: {
-    enabledForCounting?: boolean;
-    viewSide?: CameraViewSide;
-    doorNotes?: string;
-    doorGeometry?: DoorwayGeometry | null;
-    referenceImage?: string | null;
-  } | null,
+  input?: Partial<CameraCountingMetadata> | null,
 ): CameraCountingMetadata {
   const defaults = defaultCameraMetadata();
   if (!input) return defaults;
@@ -153,6 +155,8 @@ export function normalizeCameraMetadata(
     doorNotes: input.doorNotes ?? defaults.doorNotes,
     doorGeometry: input.doorGeometry ?? null,
     referenceImage: input.referenceImage ?? null,
+    tableZones: input.tableZones ?? [],
+    tableReferenceImage: input.tableReferenceImage ?? null,
   };
 }
 
@@ -167,12 +171,15 @@ export interface AdminSettingsCamera {
   doorGeometry: DoorwayGeometry | null;
   hasReferenceImage: boolean;
   referenceImage: string | null;
+  tableZones: TableZone[];
+  tableReferenceImage: string | null;
 }
 
 export interface AdminSettingsResponse {
   hasGeminiApiKey: boolean;
   hasGlobalRtsp: boolean;
   counting: CountingConfigSummary;
+  tableDiary: TableDiaryConfig;
   cameras: AdminSettingsCamera[];
   version: number;
   encryptionReady: boolean;
@@ -191,6 +198,8 @@ export const settingsCameraInputSchema = z.strictObject({
   doorGeometry: doorwayGeometrySchema.nullable().optional(),
   referenceImage: referenceImageSchema,
   clearReferenceImage: z.boolean().optional(),
+  tableZones: tableZonesSchema.optional(),
+  tableReferenceImage: referenceImageSchema,
 });
 
 export const settingsUpdateSchema = z
@@ -200,6 +209,7 @@ export const settingsUpdateSchema = z
     clearGeminiApiKey: z.boolean().optional(),
     globalRtsp: rtspConnectionSchema.optional(),
     counting: countingConfigSchema.default(DEFAULT_COUNTING_CONFIG),
+    tableDiary: tableDiaryConfigSchema.optional(),
     cameras: z
       .array(settingsCameraInputSchema)
       .max(MAX_CAMERAS, `Configure at most ${MAX_CAMERAS} cameras.`),

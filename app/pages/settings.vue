@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { FormErrorEvent, TabsItem } from "@nuxt/ui";
 import { z } from "zod";
+import type { TableDiaryConfig, TableZone } from "#shared/types/tables";
 import type { CameraFormRow } from "~/components/settings/CamerasCard.vue";
 
 useHead({ title: "Settings — Store Monitor", meta: [{ name: "robots", content: "noindex" }] });
@@ -23,6 +24,7 @@ interface SettingsFormState {
   clearGeminiApiKey: boolean;
   globalRtsp?: RtspConnection;
   counting: CountingConfigSummary;
+  tableDiary: TableDiaryConfig;
   cameras: CameraFormRow[];
 }
 
@@ -30,6 +32,7 @@ const formState = reactive<SettingsFormState>({
   geminiApiKey: "",
   clearGeminiApiKey: false,
   counting: { ...DEFAULT_COUNTING_CONFIG },
+  tableDiary: { ...DEFAULT_TABLE_DIARY_CONFIG },
   cameras: [],
 });
 
@@ -57,12 +60,25 @@ const calibratingCamera = computed(() =>
   calibratingIndex.value === null ? null : (formState.cameras[calibratingIndex.value] ?? null),
 );
 
+const tableSetupOpen = ref(false);
+const tableSetupIndex = ref<number | null>(null);
+const tableSetupCamera = computed(() =>
+  tableSetupIndex.value === null ? null : (formState.cameras[tableSetupIndex.value] ?? null),
+);
+const otherTableZones = computed(() =>
+  formState.cameras.flatMap((cam) => (cam === tableSetupCamera.value ? [] : cam.tableZones)),
+);
+const tableCameraCount = computed(
+  () => formState.cameras.filter((cam) => cam.tableZones.length).length,
+);
+
 function snapshotState() {
   return JSON.stringify({
     geminiApiKey: formState.geminiApiKey.trim(),
     clearGeminiApiKey: formState.clearGeminiApiKey,
     globalRtsp: formState.globalRtsp,
     counting: formState.counting,
+    tableDiary: formState.tableDiary,
     cameras: formState.cameras.map((cam) => ({
       id: cam.id.trim(),
       label: cam.label.trim(),
@@ -75,6 +91,8 @@ function snapshotState() {
       doorGeometry: cam.doorGeometry,
       referenceImage: cam.referenceImage,
       clearReferenceImage: cam.clearReferenceImage,
+      tableZones: cam.tableZones,
+      tableReferenceImage: cam.tableReferenceImage,
     })),
   });
 }
@@ -85,6 +103,7 @@ function applyResponse(data: AdminSettingsResponse) {
   formState.clearGeminiApiKey = false;
   formState.globalRtsp = undefined;
   formState.counting = { ...data.counting };
+  formState.tableDiary = { ...data.tableDiary };
   formState.cameras = data.cameras.map((cam) => ({
     key: cam.id,
     id: cam.id,
@@ -100,6 +119,8 @@ function applyResponse(data: AdminSettingsResponse) {
     referenceImage: cam.referenceImage,
     hasReferenceImage: cam.hasReferenceImage,
     clearReferenceImage: false,
+    tableZones: cam.tableZones,
+    tableReferenceImage: cam.tableReferenceImage,
   }));
   saveError.value = "";
   isConflict.value = false;
@@ -115,6 +136,7 @@ const formSchema = computed(() =>
       clearGeminiApiKey: z.boolean(),
       globalRtsp: rtspConnectionSchema.optional(),
       counting: countingConfigSchema,
+      tableDiary: tableDiaryConfigSchema,
       cameras: z
         .array(
           z.object({
@@ -132,6 +154,8 @@ const formSchema = computed(() =>
             referenceImage: referenceImageSchema,
             hasReferenceImage: z.boolean(),
             clearReferenceImage: z.boolean(),
+            tableZones: tableZonesSchema,
+            tableReferenceImage: referenceImageSchema,
           }),
         )
         .max(MAX_CAMERAS),
@@ -203,6 +227,15 @@ function handleCalibrationApplied(payload: {
   cam.clearReferenceImage = false;
 }
 
+function openTableSetup(index: number) {
+  tableSetupIndex.value = index;
+  tableSetupOpen.value = true;
+}
+
+function handleTablesApplied(payload: { tableZones: TableZone[]; tableReferenceImage: string }) {
+  if (tableSetupCamera.value) Object.assign(tableSetupCamera.value, payload);
+}
+
 async function saveSettings() {
   if (!serverSettings.value || !serverSettings.value.encryptionReady || saving.value) return;
   saving.value = true;
@@ -219,6 +252,7 @@ async function saveSettings() {
         ...formState.counting,
         storeTimezone: formState.counting.storeTimezone.trim(),
       },
+      tableDiary: formState.tableDiary,
       cameras: formState.cameras.map((cam) => ({
         ...(cam.id.trim() ? { id: cam.id.trim() } : {}),
         label: cam.label.trim(),
@@ -228,6 +262,8 @@ async function saveSettings() {
         viewSide: cam.viewSide,
         doorNotes: cam.doorNotes.trim(),
         doorGeometry: cam.doorGeometry,
+        tableZones: cam.tableZones,
+        tableReferenceImage: cam.tableReferenceImage,
         ...(cam.clearReferenceImage
           ? { clearReferenceImage: true }
           : cam.referenceImage
@@ -268,7 +304,7 @@ async function onFormError(event: FormErrorEvent) {
   const first = event.errors[0];
   if (!first) return;
   saveError.value = first.message;
-  if (first.name?.startsWith("gemini") || first.name?.startsWith("counting")) {
+  if (/^(gemini|counting|tableDiary)/.test(first.name ?? "")) {
     activeSection.value = "counting";
   } else {
     activeSection.value = "cameras";
@@ -419,6 +455,7 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm("Leave with unsaved sett
                   :has-global-rtsp="serverSettings.hasGlobalRtsp"
                   :disabled="saving"
                   @calibrate="openCalibration"
+                  @set-up-tables="openTableSetup"
                 />
               </template>
 
@@ -430,6 +467,12 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm("Leave with unsaved sett
                   :cameras="countingCameras"
                   :has-gemini-api-key="serverSettings.hasGeminiApiKey"
                   :disabled="saving"
+                />
+                <SettingsTableDiaryCard
+                  v-model="formState.tableDiary"
+                  :camera-count="tableCameraCount"
+                  :disabled="saving"
+                  class="mt-6"
                 />
               </template>
             </UTabs>
@@ -443,6 +486,17 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm("Leave with unsaved sett
             :initial-geometry="calibratingCamera?.doorGeometry ?? null"
             :initial-reference-image="calibratingCamera?.referenceImage ?? null"
             @apply="handleCalibrationApplied"
+          />
+
+          <SettingsTableZonesModal
+            v-model:open="tableSetupOpen"
+            :camera-id="tableSetupCamera?.id ?? ''"
+            :camera-label="tableSetupCamera?.label ?? ''"
+            :persisted="Boolean(tableSetupCamera?.persisted)"
+            :initial-zones="tableSetupCamera?.tableZones ?? []"
+            :initial-reference-image="tableSetupCamera?.tableReferenceImage ?? null"
+            :other-zones="otherTableZones"
+            @apply="handleTablesApplied"
           />
         </template>
       </div>

@@ -1,0 +1,36 @@
+import { z } from "zod";
+import type { TableDiaryConfig, TableZone } from "#shared/types/tables";
+import { frameAreaSchema } from "#shared/utils/frame-shape";
+
+export const MAX_TABLE_ZONES_PER_CAMERA = 20;
+export const MIN_TABLE_CHECK_INTERVAL_SEC = 15;
+export const MAX_TABLE_CHECK_INTERVAL_SEC = 120;
+
+export const DEFAULT_TABLE_DIARY_CONFIG: TableDiaryConfig = { checkIntervalSec: 30 };
+
+export const tableDiaryConfigSchema = z.strictObject({
+  checkIntervalSec: z
+    .number()
+    .int("Check interval must be a whole number.")
+    .min(MIN_TABLE_CHECK_INTERVAL_SEC)
+    .max(MAX_TABLE_CHECK_INTERVAL_SEC),
+});
+
+export const tableZoneSchema = z.strictObject({
+  id: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/, "Invalid zone ID."),
+  name: z.string().trim().min(1, "Enter a zone name.").max(40, "Use 40 characters or fewer."),
+  kind: z.enum(["table", "queue"]),
+  area: frameAreaSchema,
+});
+
+export const tableZonesSchema = z
+  .array(tableZoneSchema)
+  .max(MAX_TABLE_ZONES_PER_CAMERA, `Use at most ${MAX_TABLE_ZONES_PER_CAMERA} zones per camera.`);
+
+export function findTableZoneConflict(zones: readonly TableZone[]): string | null {
+  if (new Set(zones.map((zone) => zone.id)).size !== zones.length) return "Duplicate zone ID.";
+  if (zones.filter((zone) => zone.kind === "queue").length > 1) {
+    return "Mark only one queue area for the store.";
+  }
+  return null;
+}

@@ -9,6 +9,7 @@ const props = defineProps<{
   initialDrawing: FrameDrawing;
   /** Previously applied image, shown read-only when no live snapshot is available. */
   fallbackImage: string | null;
+  applyDisabled?: boolean;
 }>();
 
 const open = defineModel<boolean>("open", { default: false });
@@ -34,6 +35,7 @@ let snapshotAbort: AbortController | null = null;
 
 const canApply = computed(
   () =>
+    !props.applyDisabled &&
     isCleanSource.value &&
     Boolean(imageSrc.value) &&
     !loadingSnapshot.value &&
@@ -186,6 +188,8 @@ onBeforeUnmount(() => {
     :ui="{ content: 'sm:max-w-4xl', footer: 'justify-end' }"
   >
     <template #body>
+      <slot name="before" />
+
       <FrameShapeEditor
         v-model="drawing"
         v-model:drafting="drafting"

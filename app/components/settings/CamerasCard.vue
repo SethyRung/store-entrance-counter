@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { FormSubmitEvent } from "@nuxt/ui";
 import { z } from "zod";
+import type { TableZone } from "#shared/types/tables";
 
 export interface CameraFormRow {
   key: string;
@@ -18,6 +19,8 @@ export interface CameraFormRow {
   referenceImage: string | null;
   hasReferenceImage: boolean;
   clearReferenceImage: boolean;
+  tableZones: TableZone[];
+  tableReferenceImage: string | null;
 }
 
 const props = defineProps<{
@@ -27,6 +30,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   calibrate: [index: number];
+  setUpTables: [index: number];
 }>();
 
 const cameras = defineModel<CameraFormRow[]>({ required: true });
@@ -113,6 +117,11 @@ function clearCalibration(cam: CameraFormRow) {
     cam.clearReferenceImage = true;
     cam.hasReferenceImage = false;
   }
+}
+
+function clearTables(cam: CameraFormRow) {
+  cam.tableZones = [];
+  cam.tableReferenceImage = null;
 }
 
 function moveCamera(from: number, to: number) {
@@ -248,6 +257,13 @@ function isCalibrated(cam: CameraFormRow): boolean {
               variant="subtle"
               size="sm"
               :label="isCalibrated(cam) ? 'Calibrated' : 'Uncalibrated'"
+            />
+            <UBadge
+              v-if="cam.tableZones.length"
+              color="info"
+              variant="subtle"
+              size="sm"
+              label="Table Diary"
             />
             <UBadge
               v-if="cam.persisted && cam.id"
@@ -449,6 +465,58 @@ function isCalibrated(cam: CameraFormRow): boolean {
               size="xs"
               :disabled="disabled"
               @click="clearCalibration(cam)"
+            />
+          </div>
+        </div>
+
+        <div
+          class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default bg-muted/20 p-3"
+        >
+          <div class="flex items-center gap-3">
+            <img
+              v-if="cam.tableReferenceImage"
+              :src="cam.tableReferenceImage"
+              :alt="`Table zones for ${cam.label || 'camera'}`"
+              class="h-14 w-24 shrink-0 rounded border border-default object-cover"
+            />
+            <div
+              v-else
+              class="flex h-14 w-24 shrink-0 items-center justify-center rounded border border-dashed border-default bg-default text-muted"
+            >
+              <UIcon name="i-lucide-utensils" class="size-5" />
+            </div>
+
+            <div class="min-w-0 text-xs">
+              <p class="font-medium text-highlighted">Table Diary</p>
+              <p class="text-muted">
+                {{
+                  cam.tableZones.length
+                    ? cam.tableZones.map((zone) => zone.name).join(", ")
+                    : "Mark tables and the queue to track cleaning and waiting."
+                }}
+              </p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <UButton
+              icon="i-lucide-utensils"
+              :label="cam.tableZones.length ? 'Edit Tables' : 'Set Up Tables'"
+              color="primary"
+              variant="outline"
+              size="xs"
+              :disabled="disabled"
+              @click="emit('setUpTables', index)"
+            />
+            <UButton
+              v-if="cam.tableZones.length"
+              icon="i-lucide-x"
+              label="Clear"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              :disabled="disabled"
+              @click="clearTables(cam)"
             />
           </div>
         </div>
