@@ -1,26 +1,71 @@
 # Repository Guidelines
 
-## Project Structure
+Nuxt 4 app that counts walk-ins and walk-outs through one store doorway: RTSP cameras → FFmpeg → short annotated clips → Gemini Decisions → PostgreSQL daily totals. `README.md` is the operator guide; `GLOSSARY.md` defines domain terms (counting window, review queue, window correction).
 
-- `app/pages/` contains the live dashboard, automations, and reports. Put reusable Vue components in `app/components/`, reactive workflows in `app/composables/`, and browser utilities such as frame capture in `app/utils/`.
-- `shared/types/` and `shared/utils/` hold counter types, doorway geometry, decision parsing, automation rules, and exports. `server/api/` contains the Gemini analysis, webhook relay, and health endpoints.
-- Global CSS lives in `app/assets/css/`. Serve static files from `public/`.
+## Commands
 
-## Local Development and Build
+Uses Bun. The host needs `ffmpeg`; `rsvg-convert` is optional (see clip overlays below).
 
-- For first-time setup, copy `.env.example` to `.env` and run `bun install --frozen-lockfile` to install dependencies and prepare Nuxt.
-- Run `docker compose up -d --wait postgres` to start PostgreSQL on `127.0.0.1:5433`, then `bun run dev` to start Nuxt on the host. Match `DATABASE_URL` to your local database credentials. For Docker-free development, omit `DATABASE_URL` to use PGlite.
-- Set `NUXT_GEMINI_API_KEY` in your local environment for Gemini analysis. Without it, the dashboard uses Local Simulator mode.
-- Run `bun run build` to create the production build and `bun run preview` to serve it locally.
+```sh
+bun install --frozen-lockfile
+docker compose up -d --wait postgres   # localhost:5432
+bun run dev
+bun run build
 
-## Coding Style
+bun run test                                                    # all tests, single run
+bunx vitest run --project unit test/unit/cctv-worker.test.ts    # one file
+bunx vitest run --project unit -t "name pattern"                # by test name
 
-Use TypeScript and Vue single-file components. Follow Oxfmt's two-space indentation, double quotes, and semicolons. Use PascalCase for components (`DoorwayOverlay.vue`), `use`-prefixed camelCase for composables (`useFrameSampler.ts`), and kebab-case for utility filenames (`frame-capture.ts`). Run `bun run typecheck`, `bun run lint` (Oxlint), and `bun run fmt:check` before opening a pull request.
+bun run typecheck
+bun run lint          # oxlint; lint:fix to apply
+bun run fmt:check     # oxfmt; fmt to apply
 
-## Testing
+bun run db:generate   # after editing server/db/schema.ts
+bun run db:migrate
+```
 
-Run `bun run test:unit --run` for a single Vitest unit test run. Name files `*.test.ts` or `*.spec.ts` in `test/unit/`. Vitest also defines projects for `test/nuxt/` and `test/e2e/`. Cover changed behavior, especially counting and automation edge cases. The repository sets no coverage threshold.
+For Docker-free development, set `DATABASE_DRIVER=pglite` and remove `DATABASE_URL`.
 
-## Commits and Pull Requests
+Only `test/unit/` exists. Vitest also defines `nuxt` and `e2e` projects, but they have no tests, and `test:integration` points to a missing file.
 
-Use short, imperative commit subjects with prefixes from Git history, such as `fix: prevent active video from resetting`. Common prefixes include `feat:`, `fix:`, `style:`, and `chore:`. Omit author trailers. In pull requests, describe the change, list verification performed, link relevant issues, and include screenshots for visible dashboard changes.
+## Counting pipeline
+
+`server/plugins/cctv.ts` is the composition root. It builds one in-process `CctvWorker` and wires in the database, the Gemini counter, and settings reloads. Camera buffers and the scoring queue live in memory, so the app assumes a single long-running Node server.
+
+1. **`cctv-camera.ts`**: one FFmpeg process per camera, producing a main and a grid JPEG stream. Capture runs only while counting, being viewed, or serving a snapshot. Frames are buffered only while counting.
+2. **`cctv-worker.ts`**: a 250 ms tick drives cameras and closes a window every `clipDurationSec`. Each window also captures `clipOverlapSec` of earlier footage as context. No frames → `skipped`; full queue → `dropped`. Session state (`stopped`/`running`/`paused`) is persisted and restored on boot; control and reload commands are serialized.
+3. **`scoring-queue.ts`**: bounded concurrency. Inserts the row as `scoring`, encodes each camera's clip, calls the counter, then persists the result.
+4. **`clip-encoder.ts`**: burns in `[CONTEXT]`/`[COUNT]` labels and the doorway overlay. The overlay falls back from SVG (`rsvg-convert`) to box only; `overlayMode` tells the prompt what is actually drawn, so keep the two in sync.
+5. **`count-entrance-window.ts`**: sends all camera angles in one request, so a crossing seen by several cameras is counted once. Entries and exits are parsed independently; one direction may be `null` with an `errorMessage` while the window is still `scored`.
+
+### Data invariants
+
+- `daily_customer_counts` holds walk-ins only and is the editable daily total. Walk-outs and occupancy are derived from `counting_windows` in `getDailyTraffic`, with occupancy floored at zero after each window.
+- Scoring and corrections both add to the daily total through `applyWindowEntries` in `counting-windows.ts`. It is one CTE statement because the Neon HTTP driver needs a single statement for the conditional write; don't split it into separate queries.
+- Final updates apply only while a row is `scoring`, which prevents double counting. Rows left in `scoring` are marked `error` on boot.
+- "Needs review" is defined twice: in SQL (`pendingWindowReview`, `server/utils/counting-windows.ts`) and in TypeScript (`isCountingWindowReviewable`, `shared/utils/counting-window-review.ts`). Change both together.
+- `storeDate` uses the configured store timezone (`formatStoreDate`), not the server's or browser's.
+
+## Settings and secrets
+
+Camera, counting, and Gemini key settings are saved through the UI in the single `app_settings` row, not in env vars. RTSP URLs, the shared RTSP connection, and the Gemini key are encrypted in `secrets` with a key derived from `NUXT_APP_SECRET` (at least 32 characters); changing it makes saved settings unreadable. The admin response exposes only `has*` flags for secrets.
+
+Saves use optimistic locking on `version` (409 on conflict), then reload the worker without a restart. Cameras whose URL didn't change keep their connection.
+
+FFmpeg errors can contain RTSP credentials. Don't log or return them.
+
+## API and frontend
+
+- Wrap JSON endpoints in `defineAdminApiHandler` (`server/utils/response.ts`). It enforces the admin role and returns the `{ status, data }` envelope from `shared/types/response.ts`. SSE endpoints call `requireAdminSession` directly.
+- Page `routeRules` only require a signed-in user; the admin check happens in the API and `AdminAccessGate.vue`.
+- On the client, use `isSuccessResponse` and `extractApiError` to handle the envelope.
+- Worker status and camera previews are pushed over SSE. `useCctvStatus` shares one ref-counted `EventSource` across components.
+- Public sign-up is disabled. `server/plugins/seed-admin.ts` creates the first admin from `NUXT_ADMIN_*`.
+
+## Testing notes
+
+Unit tests run in plain Node without Nuxt auto-imports. In server modules under test, import dependencies explicitly via `#server/...` and `#shared/...`; otherwise tests must stub the globals with `vi.stubGlobal`. API tests mock `hub:db` with in-memory PGlite and apply migration files by name, so a new migration may need adding to the test setup.
+
+## Commits
+
+Short imperative subjects with a prefix (`feat:`, `fix:`, `refactor:`, `style:`, `docs:`, `chore:`). No author trailers.
