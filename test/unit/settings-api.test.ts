@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { CctvCamera } from "#server/utils/cctv-camera";
 import { CctvWorker, type CountingSession } from "#server/utils/cctv-worker";
 import type { EntranceWindowCounter } from "#server/utils/count-entrance-window";
-import type { CameraRuntimeEntry } from "#server/utils/scoring-queue";
+import type { CameraRuntimeEntry } from "#server/utils/monitor";
 import { ApiResponseCode } from "#shared/types/response";
 import { CAMERA_ID_PATTERN, DEFAULT_COUNTING_CONFIG } from "#shared/utils/settings";
 

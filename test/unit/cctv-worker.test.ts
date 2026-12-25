@@ -6,7 +6,8 @@ import type {
   EntranceWindowDecisionInput,
   EntranceWindowDecisionResult,
 } from "#server/utils/count-entrance-window";
-import type { CameraRuntimeEntry, WindowPersistence } from "#server/utils/scoring-queue";
+import type { WindowPersistence } from "#server/utils/entrance-monitor";
+import type { CameraRuntimeEntry } from "#server/utils/monitor";
 import type { CountingWindowRecord } from "#shared/types/counter";
 import { DEFAULT_COUNTING_CONFIG, type CameraCountingMetadata } from "#shared/utils/settings";
 

@@ -2,7 +2,7 @@ import { db } from "hub:db";
 import { and, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { countingWindows, dailyCustomerCounts } from "#server/db/schema";
-import type { ScoredWindowPatch } from "#server/utils/scoring-queue";
+import type { ScoredWindowPatch } from "#server/utils/entrance-monitor";
 import type { CountingWindowCorrection } from "#shared/types/counter";
 import { REVIEWABLE_WINDOW_STATUSES } from "#shared/utils/counting-window-review";
 
