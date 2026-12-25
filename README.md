@@ -31,7 +31,11 @@ Repeat this for each camera that will contribute to the count.
 
 1. Set **Camera angle** to match the view. Enable **Entrance counting** for cameras that show the same physical doorway. Set other cameras to **Preview only**.
 2. Click **Calibrate Doorway** or **Recalibrate**. Use **Refresh Snapshot** for a saved camera or **Upload Frame** with a clear JPEG, PNG, or WebP frame from that camera.
-3. Select **Draw Doorway Box** and mark the threshold people cross. Select **Draw IN Arrow** and drag from outside the doorway toward the store interior.
+3. Under **Draw for**, choose **Doorway** and mark the threshold people cross with a **Rectangle**, **Ellipse**, or **Polygon**. Then choose **IN** and either draw an **Arrow** from outside the doorway toward the store interior, or mark the area just inside the store with one of the other shapes.
+   - Drag to draw a rectangle, ellipse, or arrow. Hold **Shift** for a square or circle. For a polygon, click each corner, then click the first point to close it.
+   - Use **Edit** to adjust a shape. Drag inside it to move it, or drag its handles to reshape it. Drag a small midpoint handle to add a polygon point.
+   - Select a shape and click **Remove Shape** or press **Delete** to remove it. With a polygon point selected, **Delete** removes only that point.
+   - Press the arrow keys to nudge the selected shape or handle. Hold **Shift** for larger steps.
 4. Click **Apply Calibration**. In **Doorway description (sent to Gemini)**, describe where the doorway appears and which screen direction means entering. For example, “The glass doorway is at the upper right. People enter by moving diagonally down and left onto the café floor.”
 5. Click **Save Settings**. Recalibrate if the camera moves or its view changes.
 
@@ -53,13 +57,13 @@ Repeat this for each camera that will contribute to the count.
 
 ## Troubleshooting
 
-| What you see                          | What to check                                                                                                                                                                               |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Start** is unavailable              | Save a Gemini API key and enable **Entrance counting** on at least one camera.                                                                                                              |
-| A camera has no preview               | Check the device IP, port, credentials, channel, and stream. The app server needs network access to the recorder. Try **Retry stream** after saving a correction.                           |
-| Calibration tools are unavailable     | Load a fresh snapshot or upload a clean frame from that camera. A saved annotated reference is read-only.                                                                                   |
-| The count misses or repeats crossings | Check that the doorway box covers the threshold, the IN arrow points into the store, and every enabled camera shows the same doorway. Review **Scored Clip Windows** for the affected time. |
-| **Window scoring failed**             | Read the latest error in **Window Telemetry** and check the Gemini key or service response.                                                                                                 |
+| What you see                          | What to check                                                                                                                                                                                        |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Start** is unavailable              | Save a Gemini API key and enable **Entrance counting** on at least one camera.                                                                                                                       |
+| A camera has no preview               | Check the device IP, port, credentials, channel, and stream. The app server needs network access to the recorder. Try **Retry stream** after saving a correction.                                    |
+| Calibration tools are unavailable     | Load a fresh snapshot or upload a clean frame from that camera. A saved annotated reference is read-only.                                                                                            |
+| The count misses or repeats crossings | Check that the doorway area covers the threshold, the IN arrow or area points into the store, and every enabled camera shows the same doorway. Review **Scored Clip Windows** for the affected time. |
+| **Window scoring failed**             | Read the latest error in **Window Telemetry** and check the Gemini key or service response.                                                                                                          |
 
 ## Local installation
 

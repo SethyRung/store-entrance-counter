@@ -146,6 +146,46 @@ it("sends synchronized multi-angle videos, reference image, and doorway metadata
   expect(requestBody.questions.exit_count.criteria).toHaveLength(31);
 });
 
+it("describes ellipse and polygon doorway areas to Gemini", async () => {
+  decide.mockResolvedValueOnce({
+    answers: {
+      ...noExits,
+      has_entry: { type: "noul", noul: 0.05, confidence: 0.95 },
+      over_limit: { type: "noul", noul: 0.01, confidence: 0.99 },
+      entry_count: { type: "score", confidence: 0.9, probabilities: { "0": 0.9 } },
+    },
+  });
+  const [clip] = baseInput.clips;
+  const points = [
+    { x: 0.2, y: 0.2 },
+    { x: 0.6, y: 0.2 },
+    { x: 0.4, y: 0.7 },
+  ];
+  const { countWindow } = createEntranceWindowCounter({ geminiApiKey: "test-key" });
+  await countWindow!({
+    ...baseInput,
+    clips: [
+      { ...clip!, doorGeometry: { ...clip!.doorGeometry!, shape: { type: "ellipse" } } },
+      { ...clip!, doorGeometry: { ...clip!.doorGeometry!, shape: { type: "polygon", points } } },
+      {
+        ...clip!,
+        doorGeometry: {
+          box: clip!.doorGeometry!.box,
+          inArea: { box: { x: 0.1, y: 0.7, width: 0.5, height: 0.2 }, shape: { type: "ellipse" } },
+        },
+      },
+    ],
+  });
+
+  const text = JSON.stringify(decide.mock.lastCall?.[0].input);
+  expect(text).toContain("ellipse inscribed in its box");
+  expect(text).toContain("green DOOR ellipse");
+  expect(text).toContain("polygon (0.20, 0.20), (0.60, 0.20), (0.40, 0.70)");
+  expect(text).toContain("green DOOR polygon");
+  expect(text).toContain("IN area box [x=0.10, y=0.70, w=0.50, h=0.20]");
+  expect(text).toContain("green DOOR box and orange IN area ellipse");
+});
+
 it("filters borderline entries below minEntryConfidence while preserving raw probabilities", async () => {
   decide.mockResolvedValueOnce({
     answers: {

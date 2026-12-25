@@ -416,15 +416,15 @@ function isCalibrated(cam: CameraFormRow): boolean {
               <p class="font-medium text-highlighted">
                 {{
                   isCalibrated(cam)
-                    ? "Doorway box & IN arrow calibrated"
+                    ? "Doorway & IN direction calibrated"
                     : "Doorway overlay not calibrated"
                 }}
               </p>
               <p class="text-muted">
                 {{
                   cam.doorGeometry
-                    ? `Box (${cam.doorGeometry.box.x.toFixed(2)}, ${cam.doorGeometry.box.y.toFixed(2)}) · Arrow to (${cam.doorGeometry.arrow.toX.toFixed(2)}, ${cam.doorGeometry.arrow.toY.toFixed(2)})`
-                    : "Mark the door box and IN direction on a snapshot for reference + video overlay."
+                    ? doorwaySummary(cam.doorGeometry)
+                    : "Mark the doorway and IN direction on a snapshot for reference + video overlay."
                 }}
               </p>
             </div>

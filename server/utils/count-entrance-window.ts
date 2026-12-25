@@ -7,6 +7,7 @@ import type {
   VideoProcessingMode,
   VideoResolution,
 } from "#shared/types/counter";
+import type { FrameArea } from "#shared/types/frame-shape";
 import { DEFAULT_COUNTING_CONFIG, MAX_ENTRANCE_WINDOW_COUNT } from "#shared/utils/settings";
 import type { ClipOverlayMode } from "#server/utils/clip-encoder";
 import {
@@ -80,21 +81,52 @@ function stripJpegDataUrl(dataUrl?: string | null): string | null {
   return dataUrl.startsWith(prefix) ? dataUrl.slice(prefix.length) : null;
 }
 
+function formatBox({ box }: FrameArea): string {
+  return `[x=${box.x.toFixed(2)}, y=${box.y.toFixed(2)}, w=${box.width.toFixed(2)}, h=${box.height.toFixed(2)}]`;
+}
+
+function formatShape(name: string, { shape }: FrameArea): string[] {
+  if (shape?.type === "ellipse") {
+    return [`The ${name} area is the ellipse inscribed in its box, not the whole box.`];
+  }
+  if (shape?.type === "polygon") {
+    const points = shape.points.map(({ x, y }) => `(${x.toFixed(2)}, ${y.toFixed(2)})`);
+    return [
+      `The ${name} area is the polygon ${points.join(", ")} inside its box, not the whole box.`,
+    ];
+  }
+  return [];
+}
+
 function formatClipDescription(clip: EntranceClipInput): string {
   const parts = [`Camera "${clip.label}" (id: ${clip.cameraId}), view side: ${clip.viewSide}.`];
   if (clip.doorNotes) {
     parts.push(`Operator notes: ${clip.doorNotes}`);
   }
   if (clip.doorGeometry) {
-    const { box, arrow } = clip.doorGeometry;
-    parts.push(
-      `Doorway box [x=${box.x.toFixed(2)}, y=${box.y.toFixed(2)}, w=${box.width.toFixed(2)}, h=${box.height.toFixed(2)}] and IN arrow from (${arrow.fromX.toFixed(2)}, ${arrow.fromY.toFixed(2)}) to (${arrow.toX.toFixed(2)}, ${arrow.toY.toFixed(2)}).`,
-    );
-    if (clip.overlayMode === "svg") {
-      parts.push("Video overlay includes the green DOOR box and orange IN arrow.");
-    } else if (clip.overlayMode === "box_only") {
+    const { shape, arrow, inArea } = clip.doorGeometry;
+    const doorBox = `Doorway box ${formatBox(clip.doorGeometry)}`;
+    if (arrow) {
       parts.push(
-        "Video overlay includes only the green DOOR box (no arrow drawn on video; use the reference image and IN arrow coordinates above for inward direction).",
+        `${doorBox} and IN arrow from (${arrow.fromX.toFixed(2)}, ${arrow.fromY.toFixed(2)}) to (${arrow.toX.toFixed(2)}, ${arrow.toY.toFixed(2)}).`,
+      );
+    } else if (inArea) {
+      parts.push(
+        `${doorBox} and IN area box ${formatBox(inArea)}. The IN area marks the inside of the store.`,
+      );
+    }
+    parts.push(...formatShape("doorway", clip.doorGeometry));
+    if (inArea) parts.push(...formatShape("IN", inArea));
+
+    const inOverlay = inArea ? `IN area ${inArea.shape?.type ?? "box"}` : "IN arrow";
+    if (clip.overlayMode === "svg") {
+      parts.push(
+        `Video overlay includes the green DOOR ${shape?.type ?? "box"} and orange ${inOverlay}.`,
+      );
+    } else if (clip.overlayMode === "box_only") {
+      const missing = inArea ? "IN area" : "arrow";
+      parts.push(
+        `Video overlay includes only the green DOOR box (no ${missing} drawn on video; use the reference image and ${inArea ? "IN area" : "IN arrow"} coordinates above for inward direction).`,
       );
     }
   }
@@ -125,7 +157,7 @@ async function countEntranceWindow(
         `Count customer crossings in both directions through one store doorway from ${windowInput.clips.length} synchronized camera angle(s).`,
         "All clips show the SAME doorway at the SAME time. Match the same person and crossing across camera angles and count that crossing once.",
         overlapRule,
-        "Use each camera's doorway box, IN arrow wherever available, reference image, and notes. A walk-in completes a crossing from outside to inside in the direction of the IN arrow. A walk-out completes a crossing from inside to outside in the opposite direction. Count only completed crossings during [COUNT]. Ignore people passing by, lingering in the doorway, or walking away after a crossing that already finished.",
+        "Use each camera's doorway area, IN arrow or IN area wherever available, reference image, and notes. A walk-in completes a crossing from outside to inside in the direction of the IN arrow or toward the IN area. A walk-out completes a crossing from inside to outside in the opposite direction. Count only completed crossings during [COUNT]. Ignore people passing by, lingering in the doorway, or walking away after a crossing that already finished.",
       ].join(" "),
     },
   ];

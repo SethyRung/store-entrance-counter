@@ -1,5 +1,12 @@
 import { z } from "zod";
 import type { CameraViewSide, CountingConfigSummary, DoorwayGeometry } from "#shared/types/counter";
+import {
+  frameAreaFields,
+  frameArrowSchema,
+  frameAreaSchema,
+  matchesPolygonBounds,
+  polygonBoundsError,
+} from "#shared/utils/frame-shape";
 import { rtspChannelSchema, rtspConnectionSchema } from "#shared/utils/rtsp-url";
 
 export const CAMERA_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -60,27 +67,17 @@ export const storeTimezoneSchema = z
   .max(100, "Timezone name is too long.")
   .refine(isValidTimeZone, "Enter a valid IANA timezone (e.g. Asia/Bangkok or UTC).");
 
-const unitCoordinate = z.number().min(0).max(1);
-
-export const doorwayGeometrySchema = z.strictObject({
-  box: z
-    .strictObject({
-      x: unitCoordinate,
-      y: unitCoordinate,
-      width: z.number().gt(0).max(1),
-      height: z.number().gt(0).max(1),
-    })
-    .refine(
-      (box) => box.x + box.width <= 1.001 && box.y + box.height <= 1.001,
-      "Doorway box must fit within the frame.",
-    ),
-  arrow: z.strictObject({
-    fromX: unitCoordinate,
-    fromY: unitCoordinate,
-    toX: unitCoordinate,
-    toY: unitCoordinate,
-  }),
-});
+export const doorwayGeometrySchema = z
+  .strictObject({
+    ...frameAreaFields,
+    arrow: frameArrowSchema.optional(),
+    inArea: frameAreaSchema.optional(),
+  })
+  .refine(matchesPolygonBounds, polygonBoundsError)
+  .refine(({ arrow, inArea }) => Boolean(arrow) !== Boolean(inArea), {
+    message: "Mark IN with either an arrow or an area.",
+    path: ["arrow"],
+  });
 
 export const referenceImageSchema = z
   .string()

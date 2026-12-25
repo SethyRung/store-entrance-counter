@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
+import type { FrameAreaOutline } from "#shared/types/frame-shape";
 import {
   buildDoorwayOverlaySvg,
   encodeAnnotatedClip,
@@ -55,6 +56,40 @@ describe("clip-encoder", () => {
     expect(svg).toContain('height="240"');
     expect(svg).toContain("DOOR · Front &lt;Door&gt;");
     expect(svg).toContain(">IN</text>");
+  });
+
+  it("draws ellipse and polygon doorway areas in the overlay", () => {
+    const box = { x: 0.2, y: 0.25, width: 0.4, height: 0.5 };
+    const arrow = { fromX: 0.4, fromY: 0.7, toX: 0.4, toY: 0.35 };
+    const render = (shape: FrameAreaOutline) =>
+      buildDoorwayOverlaySvg(320, 240, { box, shape, arrow }, "Front").toString("utf8");
+
+    expect(render({ type: "ellipse" })).toContain('<ellipse cx="128" cy="120" rx="64" ry="60"');
+    expect(
+      render({
+        type: "polygon",
+        points: [
+          { x: 0.2, y: 0.25 },
+          { x: 0.6, y: 0.25 },
+          { x: 0.4, y: 0.75 },
+        ],
+      }),
+    ).toContain('<polygon points="64.0,60.0 192.0,60.0 128.0,180.0"');
+  });
+
+  it("draws an IN area instead of an arrow", () => {
+    const svg = buildDoorwayOverlaySvg(
+      320,
+      240,
+      {
+        box: { x: 0.2, y: 0.25, width: 0.4, height: 0.5 },
+        inArea: { box: { x: 0.5, y: 0.5, width: 0.5, height: 0.5 }, shape: { type: "ellipse" } },
+      },
+      "Front",
+    ).toString("utf8");
+    expect(svg).toContain('<ellipse cx="240" cy="180" rx="80" ry="60"');
+    expect(svg).toContain(">IN</text>");
+    expect(svg).not.toContain("<line");
   });
 
   it("resamples sparse frames onto a uniform wall-clock time grid using zero-order hold", () => {

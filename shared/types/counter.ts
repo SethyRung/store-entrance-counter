@@ -1,3 +1,5 @@
+import type { FrameArea, FrameArrow } from "#shared/types/frame-shape";
+
 export type CctvCameraStatus = "live" | "connecting" | "retrying" | "idle";
 export type CctvOverallCameraStatus = CctvCameraStatus | "unconfigured";
 export type CctvSessionState = "running" | "paused" | "stopped";
@@ -8,23 +10,10 @@ export type VideoProcessingMode = "static" | "agentic" | "auto";
 export type CountingWindowStatus = "scoring" | "scored" | "skipped" | "dropped" | "error";
 export type CountingWindowFilter = CountingWindowStatus | "needs-review";
 
-export interface DoorwayBox {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-export interface DoorwayArrow {
-  fromX: number;
-  fromY: number;
-  toX: number;
-  toY: number;
-}
-
-export interface DoorwayGeometry {
-  box: DoorwayBox;
-  arrow: DoorwayArrow;
+/** The inward direction is marked by exactly one of `arrow` or `inArea`. */
+export interface DoorwayGeometry extends FrameArea {
+  arrow?: FrameArrow;
+  inArea?: FrameArea;
 }
 
 export interface CountingConfigSummary {
