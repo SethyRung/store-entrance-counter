@@ -1,4 +1,3 @@
-import { GoogleGenAI } from "@google/genai";
 import type { Decisions } from "@google/genai";
 import { createError } from "h3";
 import type {
@@ -14,8 +13,8 @@ import {
   createScoreAnswerSchema,
   noulAnswerSchema,
   pickArgmaxScore,
-  throwGeminiDecisionError,
 } from "#server/utils/decision-answers";
+import { requestDecision } from "#server/utils/decision-client";
 
 const CUSTOMER_CRITERIA = Array.from({ length: MAX_ENTRANCE_WINDOW_COUNT + 1 }, (_, count) =>
   count === 1 ? "1 customer" : `${count} customers`,
@@ -141,9 +140,6 @@ async function countEntranceWindow(
   if (windowInput.clips.length === 0) {
     throw createError({ statusCode: 400, statusMessage: "No camera clips provided for window." });
   }
-  signal?.throwIfAborted();
-
-  const ai = new GoogleGenAI({ apiKey, apiVersion: "v1beta" });
 
   const overlapRule =
     windowInput.overlapSec > 0
@@ -188,60 +184,45 @@ async function countEntranceWindow(
     });
   }
 
-  let response: Decisions.CreateDecisionResponse;
-  try {
-    response = await ai.decisions.create(
-      {
-        model: "gemini-decision-2",
-        input: inputBlocks,
-        questions: {
-          has_entry: {
-            type: "noul",
-            instructions:
-              "Did at least one customer finish walking INTO the store through the marked doorway during the COUNT window?",
-          },
-          entry_count: {
-            type: "score",
-            instructions:
-              "How many customer walk-ins finished crossing INTO the store through the marked doorway during [COUNT], counting each crossing once across all angles?",
-            criteria: CUSTOMER_CRITERIA,
-          },
-          over_limit: {
-            type: "noul",
-            instructions: `Did more than ${MAX_ENTRANCE_WINDOW_COUNT} customer walk-ins finish crossing INTO the store during [COUNT]?`,
-          },
-          has_exit: {
-            type: "noul",
-            instructions:
-              "Did at least one customer finish walking OUT OF the store through the marked doorway during [COUNT]?",
-          },
-          exit_count: {
-            type: "score",
-            instructions:
-              "How many customer walk-outs finished crossing OUT OF the store through the marked doorway during [COUNT], counting each crossing once across all angles?",
-            criteria: CUSTOMER_CRITERIA,
-          },
-          exit_over_limit: {
-            type: "noul",
-            instructions: `Did more than ${MAX_ENTRANCE_WINDOW_COUNT} customer walk-outs finish crossing OUT OF the store during [COUNT]?`,
-          },
-        },
+  const answers = await requestDecision({
+    apiKey,
+    input: inputBlocks,
+    questions: {
+      has_entry: {
+        type: "noul",
+        instructions:
+          "Did at least one customer finish walking INTO the store through the marked doorway during the COUNT window?",
       },
-      {
-        timeout_ms: 90_000,
-        retries: { strategy: "none" },
-        ...(signal && { signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]) }),
+      entry_count: {
+        type: "score",
+        instructions:
+          "How many customer walk-ins finished crossing INTO the store through the marked doorway during [COUNT], counting each crossing once across all angles?",
+        criteria: CUSTOMER_CRITERIA,
       },
-    );
-  } catch (error) {
-    throwGeminiDecisionError(
-      error,
-      "Gemini could not analyze the entrance video window.",
-      "Gemini blocked the entrance video.",
-    );
-  }
-
-  const answers = response.answers ?? {};
+      over_limit: {
+        type: "noul",
+        instructions: `Did more than ${MAX_ENTRANCE_WINDOW_COUNT} customer walk-ins finish crossing INTO the store during [COUNT]?`,
+      },
+      has_exit: {
+        type: "noul",
+        instructions:
+          "Did at least one customer finish walking OUT OF the store through the marked doorway during [COUNT]?",
+      },
+      exit_count: {
+        type: "score",
+        instructions:
+          "How many customer walk-outs finished crossing OUT OF the store through the marked doorway during [COUNT], counting each crossing once across all angles?",
+        criteria: CUSTOMER_CRITERIA,
+      },
+      exit_over_limit: {
+        type: "noul",
+        instructions: `Did more than ${MAX_ENTRANCE_WINDOW_COUNT} customer walk-outs finish crossing OUT OF the store during [COUNT]?`,
+      },
+    },
+    signal,
+    failureMessage: "Gemini could not analyze the entrance video window.",
+    blockedMessage: "Gemini blocked the entrance video.",
+  });
   const threshold = windowInput.minEntryConfidence ?? DEFAULT_COUNTING_CONFIG.minEntryConfidence;
   const entry = parseCrossings(answers, "entry", threshold);
   const exit = parseCrossings(answers, "exit", threshold);
