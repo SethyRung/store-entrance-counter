@@ -13,8 +13,7 @@ const emit = defineEmits<{
 const pendingToggle = ref<"session" | "pause" | null>(null);
 
 const cameras = computed(() => props.status?.cameras ?? []);
-const enabledCameras = computed(() => cameras.value.filter((cam) => cam.enabledForCounting));
-const calibratedCount = computed(() => enabledCameras.value.filter((cam) => cam.calibrated).length);
+const entranceCameras = computed(() => cameras.value.filter((cam) => cam.calibrated));
 const sessionState = computed(() => props.status?.state ?? null);
 const isSessionLocked = computed(
   () => sessionState.value === "running" || sessionState.value === "paused",
@@ -29,7 +28,7 @@ const hasTableZones = computed(() => Boolean(props.status?.tables.zones.length))
 const canStart = computed(
   () =>
     sessionState.value === "stopped" &&
-    (enabledCameras.value.length > 0 || hasTableZones.value) &&
+    (entranceCameras.value.length > 0 || hasTableZones.value) &&
     Boolean(props.status?.countConfigured) &&
     !props.controlling,
 );
@@ -39,7 +38,7 @@ const counterMisconfigured = computed(
 );
 
 const nothingToMonitor = computed(
-  () => Boolean(props.status) && !enabledCameras.value.length && !hasTableZones.value,
+  () => Boolean(props.status) && !entranceCameras.value.length && !hasTableZones.value,
 );
 
 watch(
@@ -90,7 +89,7 @@ function handleToggle(kind: "session" | "pause", action: CountingAction) {
         variant="subtle"
         icon="i-lucide-camera-off"
         title="Nothing to monitor"
-        description="Enable entrance counting or set up tables for at least one camera in Settings."
+        description="Calibrate a doorway or set up tables on at least one camera in Settings."
       >
         <template #actions>
           <UButton
@@ -115,17 +114,11 @@ function handleToggle(kind: "session" | "pause", action: CountingAction) {
 
       <div class="rounded-lg border border-default bg-muted/20 px-3 py-2.5 text-xs">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-muted">Entrance group</span>
+          <span class="text-muted">Entrance counting</span>
           <span class="font-medium text-highlighted">
-            {{ enabledCameras.length }} / {{ cameras.length }} camera{{
+            {{ entranceCameras.length }} / {{ cameras.length }} camera{{
               cameras.length === 1 ? "" : "s"
             }}
-          </span>
-        </div>
-        <div class="mt-1 flex items-center justify-between gap-2">
-          <span class="text-muted">Doorway calibrated</span>
-          <span class="font-medium text-highlighted">
-            {{ calibratedCount }} / {{ enabledCameras.length }}
           </span>
         </div>
         <div class="mt-1 flex items-center justify-between gap-2">

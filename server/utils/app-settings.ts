@@ -130,7 +130,6 @@ function formatAdminSettings(
         label: labels[id] ?? id,
         hasUrl: Boolean(row.secrets[id]),
         globalChannel: typeof channel === "number" ? channel : undefined,
-        enabledForCounting: meta.enabledForCounting,
         viewSide: meta.viewSide,
         doorNotes: meta.doorNotes,
         doorGeometry: meta.doorGeometry,
@@ -263,7 +262,6 @@ export async function saveAdminSettings(
     const tableZones = cam.tableZones ?? prevMeta?.tableZones ?? [];
 
     cameraMetadata[id] = {
-      enabledForCounting: cam.enabledForCounting,
       viewSide: cam.viewSide,
       doorNotes: cam.doorNotes,
       doorGeometry: nextDoorGeometry,

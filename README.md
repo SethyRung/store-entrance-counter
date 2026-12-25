@@ -29,7 +29,7 @@ To save the shared connection on its own, turn off **Generate cameras** and clic
 
 Repeat this for each camera that will contribute to the count.
 
-1. Set **Camera angle** to match the view. Enable **Entrance counting** for cameras that show the same physical doorway. Set other cameras to **Preview only**.
+1. Set **Camera angle** to match the view. Cameras with a marked doorway count entrance traffic, so mark only cameras that show the same physical doorway. Use **Clear** to stop a camera from counting.
 2. Click **Calibrate Doorway** or **Recalibrate**. Use **Refresh Snapshot** for a saved camera or **Upload Frame** with a clear JPEG, PNG, or WebP frame from that camera.
 3. In the **Areas** list, choose **Doorway** and mark the threshold people cross with a **Rectangle**, **Ellipse**, or **Polygon**. Then choose **IN** and either draw an **Arrow** from outside the doorway toward the store interior, or mark the area just inside the store with one of the other shapes.
    - Drag to draw a rectangle, ellipse, or arrow. Hold **Shift** for a square or circle. For a polygon, click each corner, then click the first point to close it.

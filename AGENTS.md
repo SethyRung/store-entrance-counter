@@ -39,6 +39,8 @@ Only `test/unit/` exists. Vitest also defines `nuxt` and `e2e` projects, but the
 5. **`clip-encoder.ts`**: burns in `[CONTEXT]`/`[COUNT]` labels and the monitor's overlay (`doorway-clip-overlay.ts` for the entrance). The overlay falls back from SVG (`rsvg-convert`) to box only; `overlayMode` tells the prompt what is actually drawn, so keep the two in sync.
 6. **`count-entrance-window.ts`**: sends all camera angles in one request, so a crossing seen by several cameras is counted once. Entries and exits are parsed independently; one direction may be `null` with an `errorMessage` while the window is still `scored`. Calls go through `decision-client.ts`, which owns the model name, retries, and the deadline.
 
+A camera counts entrance traffic only if it has a doorway drawn (`doorGeometry`); there is no separate switch.
+
 ### Table Diary
 
 Zones (tables and one store-wide queue) live in camera metadata as `tableZones`.

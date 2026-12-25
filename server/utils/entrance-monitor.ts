@@ -112,7 +112,7 @@ export class EntranceMonitor implements Monitor<CountingConfigSummary, EntranceA
 
   cameras() {
     return Array.from(this.options.cameras.values()).filter(
-      (entry) => entry.metadata?.enabledForCounting ?? true,
+      (entry) => entry.metadata?.doorGeometry,
     );
   }
 

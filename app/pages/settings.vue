@@ -39,7 +39,7 @@ const formState = reactive<SettingsFormState>({
 const countingCameras = computed(() =>
   formState.cameras.filter(
     (cam) =>
-      cam.enabledForCounting &&
+      cam.doorGeometry &&
       (cam.hasUrl ||
         cam.useGlobalChannel !== undefined ||
         rtspUrlSchema.safeParse(cam.rtspUrl).success),
@@ -85,7 +85,6 @@ function snapshotState() {
       rtspUrl: cam.rtspUrl.trim(),
       useGlobalChannel: cam.useGlobalChannel,
       persisted: cam.persisted,
-      enabledForCounting: cam.enabledForCounting,
       viewSide: cam.viewSide,
       doorNotes: cam.doorNotes.trim(),
       doorGeometry: cam.doorGeometry,
@@ -112,7 +111,6 @@ function applyResponse(data: AdminSettingsResponse) {
     globalChannel: cam.globalChannel,
     persisted: true,
     hasUrl: cam.hasUrl,
-    enabledForCounting: cam.enabledForCounting,
     viewSide: cam.viewSide,
     doorNotes: cam.doorNotes,
     doorGeometry: cam.doorGeometry,
@@ -147,7 +145,6 @@ const formSchema = computed(() =>
             useGlobalChannel: rtspChannelSchema.optional(),
             persisted: z.boolean(),
             hasUrl: z.boolean(),
-            enabledForCounting: z.boolean(),
             viewSide: cameraViewSideSchema,
             doorNotes: z.string().trim().max(300, "Use 300 characters or fewer."),
             doorGeometry: doorwayGeometrySchema.nullable(),
@@ -258,7 +255,6 @@ async function saveSettings() {
         label: cam.label.trim(),
         ...(cam.rtspUrl.trim() ? { rtspUrl: cam.rtspUrl.trim() } : {}),
         useGlobalChannel: cam.useGlobalChannel,
-        enabledForCounting: cam.enabledForCounting,
         viewSide: cam.viewSide,
         doorNotes: cam.doorNotes.trim(),
         doorGeometry: cam.doorGeometry,

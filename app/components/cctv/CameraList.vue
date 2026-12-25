@@ -326,7 +326,7 @@ onBeforeUnmount(() => {
               class="backdrop-blur-xs"
             />
             <UBadge
-              v-if="cam.enabledForCounting"
+              v-if="cam.calibrated"
               :color="
                 status?.state === 'running'
                   ? 'primary'

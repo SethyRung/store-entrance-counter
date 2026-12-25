@@ -28,6 +28,11 @@ const defaultDecision: EntranceWindowDecisionResult = {
   probabilities: { "3": 0.88, "2": 0.12 },
 };
 
+const doorGeometry = {
+  box: { x: 0.2, y: 0.3, width: 0.4, height: 0.5 },
+  arrow: { fromX: 0.3, fromY: 0.7, toX: 0.3, toY: 0.4 },
+};
+
 function makeCameraEntry(
   id: string,
   camera: CctvCamera,
@@ -37,7 +42,7 @@ function makeCameraEntry(
     id,
     label: options?.label ?? id,
     camera,
-    metadata: options?.metadata && normalizeCameraMetadata(options.metadata),
+    metadata: normalizeCameraMetadata(options?.metadata ?? { doorGeometry }),
   };
 }
 
@@ -244,7 +249,7 @@ it("excludes cameras with only stale overlap frames and survives partial encode 
         "lobby",
         makeCameraEntry("lobby", disabledCam, {
           label: "Lobby Preview",
-          metadata: { enabledForCounting: false, viewSide: "overhead" },
+          metadata: { viewSide: "overhead" },
         }),
       ],
     ]),

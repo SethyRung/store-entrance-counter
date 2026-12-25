@@ -201,7 +201,6 @@ describe("settings API", () => {
         {
           label: "Main Entrance",
           rtspUrl: rtspEntrance,
-          enabledForCounting: true,
           viewSide: "outside",
           doorNotes: "Double glass doors",
           doorGeometry,
@@ -226,7 +225,6 @@ describe("settings API", () => {
           id: entranceId,
           label: "Main Entrance",
           hasUrl: true,
-          enabledForCounting: true,
           viewSide: "outside",
           doorNotes: "Double glass doors",
           doorGeometry,
@@ -246,7 +244,6 @@ describe("settings API", () => {
       cameraLabels: { [entranceId]: "Main Entrance" },
       cameraMetadata: {
         [entranceId]: {
-          enabledForCounting: true,
           viewSide: "outside",
           doorNotes: "Double glass doors",
           doorGeometry,
@@ -273,14 +270,12 @@ describe("settings API", () => {
         {
           id: entranceId,
           label: "Front Door",
-          enabledForCounting: true,
           viewSide: "outside",
           doorNotes: "Double glass doors",
         },
         {
           label: "Inside Lobby",
           rtspUrl: rtspCheckout,
-          enabledForCounting: false,
           viewSide: "inside",
           doorNotes: "Interior foyer",
         },
@@ -307,7 +302,6 @@ describe("settings API", () => {
           id: checkoutId,
           label: "Inside Lobby",
           hasUrl: true,
-          enabledForCounting: false,
           viewSide: "inside",
           doorNotes: "Interior foyer",
           doorGeometry: null,
@@ -375,17 +369,15 @@ describe("settings API", () => {
           id: "Cam-02",
           label: "Cam-02",
           hasUrl: true,
-          enabledForCounting: true,
           viewSide: "outside",
         },
         {
           id: "Cam-01",
           label: "Cam-01",
           hasUrl: true,
-          enabledForCounting: true,
           viewSide: "outside",
         },
-        { id: "201", label: "201", hasUrl: true, enabledForCounting: true, viewSide: "outside" },
+        { id: "201", label: "201", hasUrl: true, viewSide: "outside" },
       ],
     });
 
@@ -605,6 +597,10 @@ describe("CctvWorker.reload", () => {
         if (!signal.aborted) await once(signal, "abort");
       });
 
+    const doorGeometry = {
+      box: { x: 0.2, y: 0.3, width: 0.4, height: 0.5 },
+      arrow: { fromX: 0.3, fromY: 0.7, toX: 0.3, toY: 0.4 },
+    };
     const cameras = new Map<string, CameraRuntimeEntry>([
       [
         "entrance",
@@ -612,7 +608,7 @@ describe("CctvWorker.reload", () => {
           id: "entrance",
           label: "Main Entrance",
           camera: source(),
-          metadata: normalizeCameraMetadata({ viewSide: "outside" }),
+          metadata: normalizeCameraMetadata({ viewSide: "outside", doorGeometry }),
         },
       ],
     ]);
@@ -655,14 +651,14 @@ describe("CctvWorker.reload", () => {
         id: "inside",
         label: "Inside Door",
         camera: source(),
-        metadata: normalizeCameraMetadata({ viewSide: "inside" }),
+        metadata: normalizeCameraMetadata({ viewSide: "inside", doorGeometry }),
       });
     });
     expect(worker.status()).toMatchObject({
       state: "running",
       cameras: [
-        { id: "entrance", label: "Main Entrance", status: "live", enabledForCounting: true },
-        { id: "inside", label: "Inside Door", status: "live", enabledForCounting: true },
+        { id: "entrance", label: "Main Entrance", status: "live", calibrated: true },
+        { id: "inside", label: "Inside Door", status: "live", calibrated: true },
       ],
     });
 

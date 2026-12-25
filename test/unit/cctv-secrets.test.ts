@@ -39,7 +39,6 @@ it("stores camera URLs and the Gemini key outside the readable settings alongsid
   };
   const cameraMetadata = {
     entrance: {
-      enabledForCounting: true,
       viewSide: "outside" as const,
       doorNotes: "Main glass entrance",
       doorGeometry,

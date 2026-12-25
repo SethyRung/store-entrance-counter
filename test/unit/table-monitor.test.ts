@@ -60,7 +60,15 @@ function startWorker(
       const camera = new CctvCamera(async function* () {});
       // Jumping between checks would otherwise look like a stalled camera and drop the frame.
       vi.spyOn(camera, "tick").mockImplementation(() => {});
-      const metadata = normalizeCameraMetadata({ enabledForCounting: countEntrance, tableZones });
+      const metadata = normalizeCameraMetadata({
+        doorGeometry: countEntrance
+          ? {
+              box: { x: 0.2, y: 0.3, width: 0.4, height: 0.5 },
+              arrow: { fromX: 0.3, fromY: 0.7, toX: 0.3, toY: 0.4 },
+            }
+          : null,
+        tableZones,
+      });
       return [id, { id, label: id, camera, metadata }];
     }),
   );

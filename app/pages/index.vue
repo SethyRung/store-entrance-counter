@@ -45,10 +45,8 @@ const metrics = computed(() => {
   const current = status.value;
   const win = current?.latestWindow;
   const totalCameras = current?.cameras.length ?? 0;
-  const enabledCameras = current?.cameras.filter((cam) => cam.enabledForCounting).length ?? 0;
+  const entranceCameras = current?.cameras.filter((cam) => cam.calibrated).length ?? 0;
   const liveCount = current?.cameras.filter((cam) => cam.status === "live").length ?? 0;
-  const calibratedCount =
-    current?.cameras.filter((cam) => cam.enabledForCounting && cam.calibrated).length ?? 0;
 
   const todayValue =
     current?.todayEntries !== null && current?.todayEntries !== undefined
@@ -104,10 +102,10 @@ const metrics = computed(() => {
     },
     {
       label: "Entrance Cameras",
-      value: `${enabledCameras}/${totalCameras}`,
-      hint: totalCameras ? `${liveCount} live · ${calibratedCount} calibrated` : "Check Settings",
+      value: `${entranceCameras}/${totalCameras}`,
+      hint: totalCameras ? `${liveCount} live` : "Check Settings",
       icon: "i-lucide-cctv",
-      warn: enabledCameras === 0,
+      warn: entranceCameras === 0,
     },
   ];
 });
@@ -125,7 +123,7 @@ async function handleControl(action: CountingAction) {
   }
   toast.add({
     title: `Worker ${res.data.state ?? action}`,
-    description: `${res.data.cameras.filter((c) => c.enabledForCounting).length} entrance camera(s) configured.`,
+    description: `${res.data.cameras.filter((c) => c.calibrated).length} entrance camera(s) configured.`,
     color: "success",
     icon: "i-lucide-check",
   });

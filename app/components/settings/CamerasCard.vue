@@ -12,7 +12,6 @@ export interface CameraFormRow {
   useGlobalChannel?: number;
   persisted: boolean;
   hasUrl: boolean;
-  enabledForCounting: boolean;
   viewSide: CameraViewSide;
   doorNotes: string;
   doorGeometry: DoorwayGeometry | null;
@@ -169,10 +168,6 @@ function onDragEnd() {
   dragIndex.value = null;
   dropIndex.value = null;
 }
-
-function isCalibrated(cam: CameraFormRow): boolean {
-  return Boolean(cam.doorGeometry && (cam.referenceImage || cam.hasReferenceImage));
-}
 </script>
 
 <template>
@@ -180,13 +175,11 @@ function isCalibrated(cam: CameraFormRow): boolean {
     <template #header>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 class="text-base font-semibold text-highlighted">
-            Entrance Cameras &amp; Calibration
-          </h2>
+          <h2 class="text-base font-semibold text-highlighted">Cameras</h2>
           <p class="text-xs text-muted">
             Stream credentials are encrypted with AES-256-GCM before storage in
-            <code class="font-mono">app_settings</code>. All enabled angles monitor one shared
-            entrance group.
+            <code class="font-mono">app_settings</code>. Cameras with a doorway marked count one
+            shared entrance.
           </p>
         </div>
 
@@ -247,16 +240,11 @@ function isCalibrated(cam: CameraFormRow): boolean {
               :label="cam.persisted && cam.hasUrl ? 'Saved' : 'New'"
             />
             <UBadge
-              :color="cam.enabledForCounting ? 'primary' : 'neutral'"
+              v-if="cam.doorGeometry"
+              color="primary"
               variant="subtle"
               size="sm"
-              :label="cam.enabledForCounting ? 'Entrance Group' : 'Preview Only'"
-            />
-            <UBadge
-              :color="isCalibrated(cam) ? 'success' : 'warning'"
-              variant="subtle"
-              size="sm"
-              :label="isCalibrated(cam) ? 'Calibrated' : 'Uncalibrated'"
+              label="Entrance"
             />
             <UBadge
               v-if="cam.tableZones.length"
@@ -264,6 +252,13 @@ function isCalibrated(cam: CameraFormRow): boolean {
               variant="subtle"
               size="sm"
               label="Table Diary"
+            />
+            <UBadge
+              v-if="!cam.doorGeometry && !cam.tableZones.length"
+              color="neutral"
+              variant="subtle"
+              size="sm"
+              label="Preview Only"
             />
             <UBadge
               v-if="cam.persisted && cam.id"
@@ -384,32 +379,18 @@ function isCalibrated(cam: CameraFormRow): boolean {
           </UFormField>
 
           <UFormField
-            :name="`cameras.${index}.enabledForCounting`"
-            label="Entrance counting"
-            help="Include this camera's video angle in synchronized Decision windows."
+            :name="`cameras.${index}.doorNotes`"
+            label="Doorway description (sent to Gemini)"
+            help="Describe where the door is and what direction means entering."
           >
-            <div class="flex h-9 items-center">
-              <USwitch
-                v-model="cam.enabledForCounting"
-                :label="cam.enabledForCounting ? 'Included in entrance group' : 'Preview only'"
-                :disabled="disabled"
-              />
-            </div>
+            <UInput
+              v-model="cam.doorNotes"
+              placeholder="e.g. Glass door center-right; walking toward the counter = entering"
+              :disabled="disabled"
+              class="w-full"
+            />
           </UFormField>
         </div>
-
-        <UFormField
-          :name="`cameras.${index}.doorNotes`"
-          label="Doorway description (sent to Gemini)"
-          help="Describe where the door is and what direction means entering."
-        >
-          <UInput
-            v-model="cam.doorNotes"
-            placeholder="e.g. Glass door center-right; walking toward the counter = entering"
-            :disabled="disabled"
-            class="w-full"
-          />
-        </UFormField>
 
         <div
           class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default bg-muted/20 p-3"
@@ -429,18 +410,12 @@ function isCalibrated(cam: CameraFormRow): boolean {
             </div>
 
             <div class="text-xs">
-              <p class="font-medium text-highlighted">
-                {{
-                  isCalibrated(cam)
-                    ? "Doorway & IN direction calibrated"
-                    : "Doorway overlay not calibrated"
-                }}
-              </p>
+              <p class="font-medium text-highlighted">Entrance counting</p>
               <p class="text-muted">
                 {{
                   cam.doorGeometry
                     ? doorwaySummary(cam.doorGeometry)
-                    : "Mark the doorway and IN direction on a snapshot for reference + video overlay."
+                    : "Mark the doorway and IN direction to count people entering and leaving."
                 }}
               </p>
             </div>
@@ -449,7 +424,7 @@ function isCalibrated(cam: CameraFormRow): boolean {
           <div class="flex items-center gap-2">
             <UButton
               icon="i-lucide-crosshair"
-              :label="isCalibrated(cam) ? 'Recalibrate' : 'Calibrate Doorway'"
+              :label="cam.doorGeometry ? 'Recalibrate' : 'Calibrate Doorway'"
               color="primary"
               variant="outline"
               size="xs"

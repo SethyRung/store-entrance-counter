@@ -113,7 +113,6 @@ export const countingConfigSchema = z
   });
 
 export interface CameraCountingMetadata {
-  enabledForCounting: boolean;
   viewSide: CameraViewSide;
   doorNotes: string;
   doorGeometry: DoorwayGeometry | null;
@@ -123,7 +122,6 @@ export interface CameraCountingMetadata {
 }
 
 export const storedCameraMetadataSchema = z.object({
-  enabledForCounting: z.boolean().default(true),
   viewSide: cameraViewSideSchema.default("outside"),
   doorNotes: z.string().trim().max(300).default(""),
   doorGeometry: doorwayGeometrySchema.nullable().optional(),
@@ -134,7 +132,6 @@ export const storedCameraMetadataSchema = z.object({
 
 export function defaultCameraMetadata(): CameraCountingMetadata {
   return {
-    enabledForCounting: true,
     viewSide: "outside",
     doorNotes: "",
     doorGeometry: null,
@@ -150,7 +147,6 @@ export function normalizeCameraMetadata(
   const defaults = defaultCameraMetadata();
   if (!input) return defaults;
   return {
-    enabledForCounting: input.enabledForCounting ?? defaults.enabledForCounting,
     viewSide: input.viewSide ?? defaults.viewSide,
     doorNotes: input.doorNotes ?? defaults.doorNotes,
     doorGeometry: input.doorGeometry ?? null,
@@ -165,7 +161,6 @@ export interface AdminSettingsCamera {
   label: string;
   hasUrl: boolean;
   globalChannel?: number;
-  enabledForCounting: boolean;
   viewSide: CameraViewSide;
   doorNotes: string;
   doorGeometry: DoorwayGeometry | null;
@@ -192,7 +187,6 @@ export const settingsCameraInputSchema = z.strictObject({
   label: cameraLabelSchema,
   rtspUrl: z.string().trim().optional(),
   useGlobalChannel: rtspChannelSchema.optional(),
-  enabledForCounting: z.boolean().default(true),
   viewSide: cameraViewSideSchema.default("outside"),
   doorNotes: z.string().trim().max(300, "Use 300 characters or fewer.").default(""),
   doorGeometry: doorwayGeometrySchema.nullable().optional(),

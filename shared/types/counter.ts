@@ -71,8 +71,8 @@ export interface CctvCameraSummary {
   id: string;
   label: string;
   status: CctvCameraStatus;
-  enabledForCounting: boolean;
   viewSide: CameraViewSide;
+  /** Has a doorway drawn, so it counts entrance traffic. */
   calibrated: boolean;
 }
 
