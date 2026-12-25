@@ -1,6 +1,6 @@
 # Repository Guidelines
 
-Nuxt 4 app that counts walk-ins and walk-outs through one store doorway: RTSP cameras → FFmpeg → short annotated clips → Gemini Decisions → PostgreSQL daily totals. `README.md` is the operator guide; `GLOSSARY.md` defines domain terms (counting window, review queue, window correction).
+Nuxt 4 app that watches a store through RTSP cameras. Entrance counting: FFmpeg → short annotated clips → Gemini Decisions → PostgreSQL daily totals. Table Diary: still frames → Gemini Decisions → table states and cleaning times. `README.md` is the operator guide; `GLOSSARY.md` defines domain terms (counting window, review queue, window correction).
 
 ## Commands
 
@@ -39,9 +39,18 @@ Only `test/unit/` exists. Vitest also defines `nuxt` and `e2e` projects, but the
 5. **`clip-encoder.ts`**: burns in `[CONTEXT]`/`[COUNT]` labels and the monitor's overlay (`doorway-clip-overlay.ts` for the entrance). The overlay falls back from SVG (`rsvg-convert`) to box only; `overlayMode` tells the prompt what is actually drawn, so keep the two in sync.
 6. **`count-entrance-window.ts`**: sends all camera angles in one request, so a crossing seen by several cameras is counted once. Entries and exits are parsed independently; one direction may be `null` with an `errorMessage` while the window is still `scored`. Calls go through `decision-client.ts`, which owns the model name, retries, and the deadline.
 
+### Table Diary
+
+Zones (tables and one store-wide queue) live in camera metadata as `tableZones`.
+
+- **`table-monitor.ts`** uses a `still` capture plan: the latest 720p `camera.frame` every `checkIntervalSec`, with no frame buffer. It sends one request per camera, so one failure doesn't lose the others.
+- **`read-tables.ts`** asks a `choice` (state) and `score` (people) question per zone. Low-confidence states become `null`, never `clean`.
+- **`table-timeline.ts`** owns all time logic: two-check confirmation, gaps, cleaning times. Keep it pure and deterministic, because the current day is rebuilt on boot by replaying `table_checks`. Changing its rules changes today's past statistics.
+- Its queue runs one job at a time; the timeline needs checks in order.
+
 ### Adding a monitor
 
-A new analysis feature implements `Monitor` (`server/utils/monitor.ts`) and gets a `MonitorRunner` in `CctvWorker`'s `#runners`. Runners share camera buffers but have separate queues. Start, stop, and reload checks, `CctvStatus`, settings, and `counting_windows` are still entrance-only.
+A new analysis feature implements `Monitor` (`server/utils/monitor.ts`) and gets a `MonitorRunner` in `CctvWorker`'s `#runners`. Runners share camera capture but have separate queues. A session can start when any runner can run. Choose a `clip` capture plan for movement or `still` for scenes, add settings and a `CctvStatus` field, and store results in the feature's own table.
 
 ### Data invariants
 

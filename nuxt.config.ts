@@ -50,6 +50,7 @@ export default defineNuxtConfig({
   routeRules: {
     "/": { auth: "user" },
     "/entries": { auth: "user" },
+    "/tables": { auth: "user" },
     "/settings": { auth: "user" },
     "/auth": { auth: "guest" },
   },

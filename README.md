@@ -1,6 +1,6 @@
 # Store Monitor
 
-Use Store Monitor to count walk-ins through a single store entrance, monitor live cameras, and review or export daily totals. Several cameras can cover the same doorway from different angles.
+Use Store Monitor to count walk-ins through a single store entrance, track which tables need cleaning, monitor live cameras, and review or export daily totals. Several cameras can cover the same doorway from different angles.
 
 ## Sign in
 
@@ -42,10 +42,30 @@ Repeat this for each camera that will contribute to the count.
 ## Count walk-ins and walk-outs
 
 1. In **Settings → Counting & AI**, save a **Gemini API key**, set the **Store timezone**, and enter the **Store capacity** to display utilization. Daily totals roll over at midnight in the store timezone.
-2. Open **Live Monitor**. Select a camera under **Configured Cameras** and check **Camera Preview**. Click **Connect** if the preview is disconnected.
-3. Click **Start** under **Entrance Group Controls**. The app sends synchronized clips, calibration images, and doorway descriptions to Gemini and counts crossings in both directions. Allow one clip window plus processing time for the first result.
+2. Open **Live Monitor**. Select a camera under **Configured Cameras** and check **Camera Preview**.
+3. Click **Start** under **Monitoring Controls**. The app sends synchronized clips, calibration images, and doorway descriptions to Gemini and counts crossings in both directions. Allow one clip window plus processing time for the first result.
 4. **Live Monitor** shows today's walk-ins, walk-outs, and estimated customers inside. The estimate starts from zero each store-local day, uses windows with counts in both directions, and never goes below zero. Start counting while the store is empty for the closest estimate.
 5. Use **Pause** to suspend new counting windows, **Resume** to continue, or **Stop** to end the session. Queued windows can still finish after a pause.
+
+## Track tables and the queue
+
+**Table Diary** shows which tables are occupied, need cleaning, or are clean, and how many people are waiting.
+
+1. In **Settings → Cameras**, click **Set Up Tables** on a camera that sees the tables. If it doesn't show the entrance, turn off **Entrance counting** for it.
+2. Outline each table together with its seats. Use **Add Table** for more tables and **Add Queue** for the area where customers wait. The store can have one queue. Mark each table on one camera only.
+3. Click **Apply Zones**, then **Save Settings**. Redraw the zones if the camera moves.
+4. In **Settings → Counting & AI**, set the **Check interval**. Each check sends one paid Gemini request per camera with tables.
+5. Click **Start** on **Table Diary** or **Live Monitor**. Both pages control the same session, so entrance counting starts and stops too.
+
+How to read the results:
+
+- A table changes state after two matching checks. The time is counted from the first of them.
+- An alert appears when a table needs cleaning while people are queuing.
+- **Average Time to Clean** and **Longest Wait** include only tables seen both getting dirty and becoming clean. Tables reseated before a clean check, and periods interrupted for more than 5 minutes, are left out.
+- **Unknown** means no clear reading for 5 minutes. A **+** after a time means the state began before monitoring first saw it.
+- Statistics reset at midnight in the store timezone.
+
+Compare the results with what staff see before relying on them. Blocked views and small or distant tables are harder to read.
 
 ## Review or correct daily totals
 
@@ -59,7 +79,7 @@ Repeat this for each camera that will contribute to the count.
 
 | What you see                          | What to check                                                                                                                                                                                        |
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Start** is unavailable              | Save a Gemini API key and enable **Entrance counting** on at least one camera.                                                                                                                       |
+| **Start** is unavailable              | Save a Gemini API key and enable **Entrance counting** or set up tables on at least one camera.                                                                                                      |
 | A camera has no preview               | Check the device IP, port, credentials, channel, and stream. The app server needs network access to the recorder. Try **Retry stream** after saving a correction.                                    |
 | Calibration tools are unavailable     | Load a fresh snapshot or upload a clean frame from that camera. A saved annotated reference is read-only.                                                                                            |
 | The count misses or repeats crossings | Check that the doorway area covers the threshold, the IN arrow or area points into the store, and every enabled camera shows the same doorway. Review **Scored Clip Windows** for the affected time. |

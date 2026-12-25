@@ -21,10 +21,15 @@ const isSessionLocked = computed(
 );
 const isPaused = computed(() => sessionState.value === "paused");
 
+const tableCount = computed(
+  () => props.status?.tables.zones.filter((zone) => zone.kind === "table").length ?? 0,
+);
+const hasTableZones = computed(() => Boolean(props.status?.tables.zones.length));
+
 const canStart = computed(
   () =>
     sessionState.value === "stopped" &&
-    enabledCameras.value.length > 0 &&
+    (enabledCameras.value.length > 0 || hasTableZones.value) &&
     Boolean(props.status?.countConfigured) &&
     !props.controlling,
 );
@@ -33,7 +38,9 @@ const counterMisconfigured = computed(
   () => Boolean(props.status) && !props.status?.countConfigured,
 );
 
-const noEnabledCameras = computed(() => Boolean(props.status) && enabledCameras.value.length === 0);
+const nothingToMonitor = computed(
+  () => Boolean(props.status) && !enabledCameras.value.length && !hasTableZones.value,
+);
 
 watch(
   () => props.controlling,
@@ -52,7 +59,7 @@ function handleToggle(kind: "session" | "pause", action: CountingAction) {
   <UCard>
     <template #header>
       <div>
-        <h2 class="text-base font-semibold text-highlighted">Entrance Group Controls</h2>
+        <h2 class="text-base font-semibold text-highlighted">Monitoring Controls</h2>
       </div>
     </template>
 
@@ -63,7 +70,7 @@ function handleToggle(kind: "session" | "pause", action: CountingAction) {
         variant="subtle"
         icon="i-lucide-key-round"
         title="Gemini API key missing"
-        description="Save a Gemini API key in Settings before starting automated entrance counting."
+        description="Save a Gemini API key in Settings before starting."
       >
         <template #actions>
           <UButton
@@ -78,12 +85,12 @@ function handleToggle(kind: "session" | "pause", action: CountingAction) {
       </UAlert>
 
       <UAlert
-        v-else-if="noEnabledCameras"
+        v-else-if="nothingToMonitor"
         color="warning"
         variant="subtle"
         icon="i-lucide-camera-off"
-        title="No entrance cameras enabled"
-        description="Enable at least one camera for entrance counting in Settings."
+        title="Nothing to monitor"
+        description="Enable entrance counting or set up tables for at least one camera in Settings."
       >
         <template #actions>
           <UButton
@@ -119,6 +126,12 @@ function handleToggle(kind: "session" | "pause", action: CountingAction) {
           <span class="text-muted">Doorway calibrated</span>
           <span class="font-medium text-highlighted">
             {{ calibratedCount }} / {{ enabledCameras.length }}
+          </span>
+        </div>
+        <div class="mt-1 flex items-center justify-between gap-2">
+          <span class="text-muted">Table Diary</span>
+          <span class="font-medium text-highlighted">
+            {{ tableCount }} table{{ tableCount === 1 ? "" : "s" }}
           </span>
         </div>
       </div>

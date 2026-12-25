@@ -6,6 +6,22 @@
 
 A time interval in which the store counts people crossing into the entrance. Camera footage from just before the interval can provide context.
 
+**Table Diary**
+
+The record of each table's state and the waiting queue over a store day.
+
+**Zone**
+
+An area marked on one camera's view: a table with its seats, or the store's queue.
+
+**Table check**
+
+One reading of every zone at a moment in time. A table's state changes after two matching checks.
+
+**Cleaning time**
+
+The time from customers leaving a dirty table until it is clean, when both ends were seen.
+
 **Review queue**
 
 Skipped, dropped, failed, and over-limit counting windows in the selected date range that still need an operator’s confirmed count.

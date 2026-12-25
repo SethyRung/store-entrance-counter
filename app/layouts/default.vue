@@ -27,6 +27,11 @@ const navItems = computed<NavigationMenuItem[][]>(() => [
       badge: liveBadge.value,
     },
     {
+      label: "Table Diary",
+      icon: "i-lucide-utensils",
+      to: "/tables",
+    },
+    {
       label: "Daily Entries",
       icon: "i-lucide-calendar-check",
       to: "/entries",
