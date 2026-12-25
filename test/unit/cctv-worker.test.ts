@@ -81,7 +81,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("captures synchronized windows, lets in-flight jobs finish on pause, aborts on stop, and restores state", async () => {
+it("captures synchronized windows, lets in-flight jobs finish on stop, and restores state", async () => {
   vi.useFakeTimers();
   let session: CountingSession = { state: "stopped", cameraId: null };
   const save = vi.fn(async (next: CountingSession) => {
@@ -118,7 +118,6 @@ it("captures synchronized windows, lets in-flight jobs finish on pause, aborts o
 
   worker = new CctvWorker(options());
   await vi.advanceTimersByTimeAsync(0);
-  await expect(worker.control("pause")).rejects.toMatchObject({ statusCode: 409 });
   await worker.control("start");
   await worker.control("start");
   expect(save).toHaveBeenCalledTimes(1);
@@ -128,13 +127,13 @@ it("captures synchronized windows, lets in-flight jobs finish on pause, aborts o
   expect(countWindow.mock.calls[0]?.[0].overlapSec).toBe(0);
   expect(worker.status().queue).toEqual({ active: 1, pending: 0 });
 
-  await worker.control("pause");
+  await worker.control("stop");
   expect(countWindow.mock.calls[0]?.[1]?.aborted).toBe(false);
   resolvers[0]?.(defaultDecision);
   await vi.advanceTimersByTimeAsync(0);
 
   expect(worker.status()).toMatchObject({
-    state: "paused",
+    state: "stopped",
     todayEntries: 7,
     todayExits: 1,
     estimatedOccupancy: 2,
@@ -145,7 +144,7 @@ it("captures synchronized windows, lets in-flight jobs finish on pause, aborts o
   await vi.advanceTimersByTimeAsync(6000);
   expect(countWindow).toHaveBeenCalledTimes(1);
 
-  await worker.control("resume");
+  await worker.control("start");
   await vi.advanceTimersByTimeAsync(5000);
   expect(countWindow).toHaveBeenCalledTimes(2);
   expect(countWindow.mock.calls[1]?.[0].overlapSec).toBe(0);
@@ -160,9 +159,21 @@ it("captures synchronized windows, lets in-flight jobs finish on pause, aborts o
   expect(worker.status().state).toBe("running");
   expect(countWindow).toHaveBeenCalledTimes(4);
 
+  // Two windows can score at once, so the next one waits and must also survive a stop.
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(countWindow).toHaveBeenCalledTimes(5);
+  expect(worker.status().queue).toEqual({ active: 2, pending: 1 });
   await worker.control("stop");
-  expect(worker.status()).toMatchObject({ state: "stopped", latestWindow: null });
-  expect(countWindow.mock.calls[3]?.[1]?.aborted).toBe(true);
+  for (let i = 3; i < 6; i++) {
+    resolvers[i]?.(defaultDecision);
+    await vi.advanceTimersByTimeAsync(0);
+  }
+  expect(countWindow).toHaveBeenCalledTimes(6);
+  expect(worker.status()).toMatchObject({
+    state: "stopped",
+    queue: { active: 0, pending: 0 },
+    latestWindow: { status: "scored" },
+  });
 });
 
 it("preserves active counting buffers when viewers connect or snapshots are taken", async () => {

@@ -112,7 +112,8 @@ export default defineNitroPlugin((nitro) => {
 
       const [session] = await db.select().from(cctvSession).limit(1);
       syncRuntime?.(await loadAppSettings());
-      return session ?? { state: "stopped", cameraId: null };
+      // Rows saved before Pause was removed may still say "paused".
+      return { state: session?.state === "running" ? "running" : "stopped", cameraId: null };
     },
     save: async (session) => {
       await db

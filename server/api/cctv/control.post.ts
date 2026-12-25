@@ -2,7 +2,7 @@ import { z } from "zod";
 import { useCctvWorker } from "#server/plugins/cctv";
 
 const controlSchema = z.object({
-  action: z.enum(["start", "pause", "resume", "stop"]),
+  action: z.enum(["start", "stop"]),
 });
 
 export default defineAdminApiHandler(async (event) => {

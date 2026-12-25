@@ -3,8 +3,8 @@ import type { TableDiaryStatus } from "#shared/types/tables";
 
 export type CctvCameraStatus = "live" | "connecting" | "retrying" | "idle";
 export type CctvOverallCameraStatus = CctvCameraStatus | "unconfigured";
-export type CctvSessionState = "running" | "paused" | "stopped";
-export type CountingAction = "start" | "pause" | "resume" | "stop";
+export type CctvSessionState = "running" | "stopped";
+export type CountingAction = "start" | "stop";
 export type CameraViewSide = "outside" | "inside" | "overhead";
 export type VideoResolution = "low" | "medium";
 export type VideoProcessingMode = "static" | "agentic" | "auto";

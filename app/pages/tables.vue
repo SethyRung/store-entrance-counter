@@ -69,14 +69,7 @@ const metrics = computed(() => {
   ];
 });
 
-const sessionNotice = computed(() => {
-  if (!status.value || isRunning.value) return null;
-  const isPaused = status.value.state === "paused";
-  return {
-    title: isPaused ? "Monitoring is paused" : "Monitoring is stopped",
-    action: isPaused ? ("resume" as const) : ("start" as const),
-  };
-});
+const isStopped = computed(() => Boolean(status.value) && !isRunning.value);
 
 async function handleControl(action: CountingAction) {
   const res = await sendControl(action);
@@ -141,20 +134,20 @@ onBeforeUnmount(stopStream);
 
           <template v-else-if="status && tables && camera">
             <UAlert
-              v-if="sessionNotice"
+              v-if="isStopped"
               color="neutral"
               variant="subtle"
-              icon="i-lucide-circle-pause"
-              :title="sessionNotice.title"
+              icon="i-lucide-circle-stop"
+              title="Monitoring is stopped"
               description="Table states update only while monitoring runs. This also controls entrance counting."
               orientation="horizontal"
               :actions="[
                 {
-                  label: sessionNotice.action === 'resume' ? 'Resume' : 'Start',
+                  label: 'Start',
                   icon: 'i-lucide-play',
                   color: 'primary',
                   loading: controlling,
-                  onClick: () => handleControl(sessionNotice!.action),
+                  onClick: () => handleControl('start'),
                 },
               ]"
             />

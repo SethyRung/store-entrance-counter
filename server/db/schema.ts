@@ -16,7 +16,7 @@ import type { ZoneReading } from "#shared/types/tables";
 
 export const cctvSession = pgTable("cctv_session", {
   id: integer().primaryKey(),
-  state: text({ enum: ["stopped", "running", "paused"] }).notNull(),
+  state: text({ enum: ["stopped", "running"] }).notNull(),
   cameraId: text("camera_id"),
 });
 

@@ -51,16 +51,17 @@ export class MonitorRunner<Config = unknown, Result = unknown> {
   }
 
   /** Stops new windows; queued ones still finish. */
-  pause() {
+  stop() {
     this.#startedAt = 0;
     this.#nextWindowAt = 0;
   }
 
-  stop() {
+  /** Stops new windows and cancels queued and running ones. */
+  abort() {
     this.#queue.clearPending();
     this.#abort?.abort();
     this.#abort = undefined;
-    this.pause();
+    this.stop();
   }
 
   close() {

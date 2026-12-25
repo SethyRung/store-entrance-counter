@@ -8,12 +8,8 @@ const isAdmin = computed(() => isAdminUser(user.value) && !forbidden.value);
 
 const liveBadge = computed(() => {
   if (!isAdmin.value) return undefined;
-  const state = status.value?.state;
-  if (state === "running") {
+  if (status.value?.state === "running") {
     return { label: "Live", color: "success" as const, variant: "subtle" as const };
-  }
-  if (state === "paused") {
-    return { label: "Paused", color: "warning" as const, variant: "subtle" as const };
   }
   return undefined;
 });

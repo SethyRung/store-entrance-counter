@@ -327,22 +327,10 @@ onBeforeUnmount(() => {
             />
             <UBadge
               v-if="cam.calibrated"
-              :color="
-                status?.state === 'running'
-                  ? 'primary'
-                  : status?.state === 'paused'
-                    ? 'warning'
-                    : 'neutral'
-              "
-              :variant="status?.state === 'stopped' || !status?.state ? 'subtle' : 'solid'"
+              :color="status?.state === 'running' ? 'primary' : 'neutral'"
+              :variant="status?.state === 'running' ? 'solid' : 'subtle'"
               size="xs"
-              :label="
-                status?.state === 'running'
-                  ? 'Counting'
-                  : status?.state === 'paused'
-                    ? 'Paused'
-                    : 'Entrance'
-              "
+              :label="status?.state === 'running' ? 'Counting' : 'Entrance'"
             />
             <UBadge
               color="neutral"

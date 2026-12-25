@@ -98,7 +98,6 @@ const metrics = computed(() => {
       value: stateValue,
       hint: queueHint,
       icon: "i-lucide-activity",
-      warn: current?.state === "paused",
     },
     {
       label: "Entrance Cameras",

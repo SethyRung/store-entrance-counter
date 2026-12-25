@@ -45,7 +45,7 @@ Repeat this for each camera that will contribute to the count.
 2. Open **Live Monitor**. Select a camera under **Configured Cameras** and check **Camera Preview**.
 3. Click **Start** under **Monitoring Controls**. The app sends synchronized clips, calibration images, and doorway descriptions to Gemini and counts crossings in both directions. Allow one clip window plus processing time for the first result.
 4. **Live Monitor** shows today's walk-ins, walk-outs, and estimated customers inside. The estimate starts from zero each store-local day, uses windows with counts in both directions, and never goes below zero. Start counting while the store is empty for the closest estimate.
-5. Use **Pause** to suspend new counting windows, **Resume** to continue, or **Stop** to end the session. Queued windows can still finish after a pause.
+5. Click **Stop** to end monitoring. Clips and table checks already waiting for Gemini still finish and count. The clip being recorded when you stop is not counted.
 
 ## Track tables and the queue
 

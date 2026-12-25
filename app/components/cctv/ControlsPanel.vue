@@ -10,15 +10,10 @@ const emit = defineEmits<{
   control: [action: CountingAction];
 }>();
 
-const pendingToggle = ref<"session" | "pause" | null>(null);
-
 const cameras = computed(() => props.status?.cameras ?? []);
 const entranceCameras = computed(() => cameras.value.filter((cam) => cam.calibrated));
 const sessionState = computed(() => props.status?.state ?? null);
-const isSessionLocked = computed(
-  () => sessionState.value === "running" || sessionState.value === "paused",
-);
-const isPaused = computed(() => sessionState.value === "paused");
+const isRunning = computed(() => sessionState.value === "running");
 
 const tableCount = computed(
   () => props.status?.tables.zones.filter((zone) => zone.kind === "table").length ?? 0,
@@ -40,18 +35,6 @@ const counterMisconfigured = computed(
 const nothingToMonitor = computed(
   () => Boolean(props.status) && !entranceCameras.value.length && !hasTableZones.value,
 );
-
-watch(
-  () => props.controlling,
-  (next) => {
-    if (!next) pendingToggle.value = null;
-  },
-);
-
-function handleToggle(kind: "session" | "pause", action: CountingAction) {
-  pendingToggle.value = kind;
-  emit("control", action);
-}
 </script>
 
 <template>
@@ -129,35 +112,19 @@ function handleToggle(kind: "session" | "pause", action: CountingAction) {
         </div>
       </div>
 
-      <div class="grid grid-cols-2 gap-2">
-        <UToggle
-          :model-value="isSessionLocked"
-          :icon="isSessionLocked ? 'i-lucide-square' : 'i-lucide-play'"
-          :label="isSessionLocked ? 'Stop' : 'Start'"
-          color="primary"
-          variant="solid"
-          active-color="error"
-          active-variant="subtle"
-          block
-          :disabled="controlling || (!isSessionLocked && !canStart)"
-          :loading="controlling && pendingToggle === 'session'"
-          @update:model-value="(active) => handleToggle('session', active ? 'start' : 'stop')"
-        />
-
-        <UToggle
-          :model-value="isPaused"
-          :icon="isPaused ? 'i-lucide-rotate-cw' : 'i-lucide-pause'"
-          :label="isPaused ? 'Resume' : 'Pause'"
-          color="neutral"
-          variant="outline"
-          active-color="warning"
-          active-variant="subtle"
-          block
-          :disabled="!isSessionLocked || controlling"
-          :loading="controlling && pendingToggle === 'pause'"
-          @update:model-value="(paused) => handleToggle('pause', paused ? 'pause' : 'resume')"
-        />
-      </div>
+      <UToggle
+        :model-value="isRunning"
+        :icon="isRunning ? 'i-lucide-square' : 'i-lucide-play'"
+        :label="isRunning ? 'Stop' : 'Start'"
+        color="primary"
+        variant="solid"
+        active-color="error"
+        active-variant="subtle"
+        block
+        :disabled="controlling || (!isRunning && !canStart)"
+        :loading="controlling"
+        @update:model-value="(active) => emit('control', active ? 'start' : 'stop')"
+      />
     </div>
   </UCard>
 </template>

@@ -114,7 +114,7 @@ it("gives each monitor its own queue", async () => {
   expect(fast.monitor.discard).not.toHaveBeenCalled();
 });
 
-it("reports failures and cancels unfinished windows on stop", async () => {
+it("reports failures and cancels unfinished windows on abort", async () => {
   const failure = new Error("Model unavailable");
   const failing = makeMonitor({
     analyze: async () => {
@@ -138,7 +138,7 @@ it("reports failures and cancels unfinished windows on stop", async () => {
   stoppedRunner.start(START);
   stoppedRunner.tick(START + 10_000);
   await vi.advanceTimersByTimeAsync(0);
-  stoppedRunner.stop();
+  stoppedRunner.abort();
   finish("late");
   await vi.advanceTimersByTimeAsync(0);
   expect(stopped.monitor.cancel).toHaveBeenCalledExactlyOnceWith(stopped.windows[0]);

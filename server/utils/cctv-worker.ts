@@ -134,8 +134,8 @@ export class CctvWorker {
     return this.#runners.some((runner) => runner.canRun());
   }
 
-  #stopRun() {
-    for (const runner of this.#runners) runner.stop();
+  #abortRun() {
+    for (const runner of this.#runners) runner.abort();
     this.#entrance.clearRun();
     this.#tables.clearError();
   }
@@ -190,18 +190,8 @@ export class CctvWorker {
       if (!session || this.#closed) {
         throw createError({ statusCode: 503, statusMessage: "Counting state is unavailable." });
       }
-      const next = {
-        start: "running",
-        resume: "running",
-        pause: "paused",
-        stop: "stopped",
-      } as const;
-      const previous = { start: "stopped", resume: "paused", pause: "running" } as const;
-      const state = next[action];
+      const state = action === "start" ? "running" : "stopped";
       if (state === session.state) return this.status();
-      if (action !== "stop" && session.state !== previous[action]) {
-        throw createError({ statusCode: 409, statusMessage: "Invalid counting state transition." });
-      }
 
       if (state === "running") {
         if (!this.#runners.some(({ monitor }) => monitor.cameras().length)) {
@@ -231,10 +221,8 @@ export class CctvWorker {
         this.#entrance.clearError();
         this.#tables.clearError();
         void this.#entrance.refreshToday();
-      } else if (state === "paused") {
-        for (const runner of this.#runners) runner.pause();
       } else {
-        this.#stopRun();
+        for (const runner of this.#runners) runner.stop();
       }
 
       this.#tick();
@@ -410,7 +398,7 @@ export class CctvWorker {
         if (this.#session.state !== "stopped" && !this.#canRun()) {
           const stopped: CountingSession = { state: "stopped", cameraId: null };
           this.#session = stopped;
-          this.#stopRun();
+          this.#abortRun();
           await this.options.save(stopped).catch(() => {});
         } else if (this.#session.state === "running") {
           this.#startRunners();
