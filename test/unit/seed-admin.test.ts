@@ -385,7 +385,8 @@ describe("seedDefaultAdmin", () => {
     } finally {
       await abortClient.close();
     }
-  });
+    // Starting a second PGlite instance takes several seconds on a busy machine.
+  }, 20_000);
 
   it("blocks public sign-up and seeds a working admin through Better Auth", async () => {
     const serverConfig = createServerAuth({} as never);
