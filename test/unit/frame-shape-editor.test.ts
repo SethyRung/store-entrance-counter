@@ -71,6 +71,15 @@ describe("hit testing", () => {
     expect(hit(0.95, 0.1)).toBeNull();
   });
 
+  it("can limit handles to the selected layer", () => {
+    const back = { box: { x: 0.2, y: 0.2, width: 0.6, height: 0.6 } };
+    const front = { box: { x: 0.5, y: 0.5, width: 0.4, height: 0.4 } };
+    const hit = (layer: string) =>
+      hitTestFrameShapes({ x: 0.5, y: 0.5 }, { back, front }, frame, 12, layer);
+    expect(hit("front")).toEqual({ layer: "front", part: "resize", x: -1, y: -1 });
+    expect(hit("back")).toEqual({ layer: "front", part: "body" });
+  });
+
   it("uses the real outline of ellipses and polygons", () => {
     const ellipse = {
       box: { x: 0.2, y: 0.2, width: 0.6, height: 0.6 },

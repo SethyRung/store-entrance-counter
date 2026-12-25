@@ -8,8 +8,9 @@ const props = withDefaults(
     aspectRatio: number | null;
     disabled?: boolean;
     showShapes?: boolean;
+    layersLabel?: string;
   }>(),
-  { showShapes: true },
+  { showShapes: true, layersLabel: "Areas" },
 );
 
 const model = defineModel<FrameDrawing>({ required: true });
@@ -39,6 +40,7 @@ const STAGE_SCALE = 1 + 2 * FRAME_MARGIN;
 const FRAME_INSET = `${(FRAME_MARGIN / STAGE_SCALE) * 100}%`;
 
 const canvasRef = useTemplateRef<HTMLCanvasElement>("canvasRef");
+const layerListRef = useTemplateRef<HTMLUListElement>("layerListRef");
 
 // A parent-bound model updates only after the parent renders, so handlers use a local copy.
 const drawing = shallowRef<FrameDrawing>(model.value);
@@ -50,19 +52,28 @@ const selected = shallowRef<FrameEditTarget | null>(null);
 const hovered = shallowRef<FrameEditTarget | null>(null);
 
 let drag: Drag | null = null;
+let lastShape: FrameShapeType | null = null;
 
 const interactive = computed(() => !props.disabled && props.aspectRatio !== null);
-const isEmpty = computed(() => props.layers.every((layer) => !drawing.value[layer.id]));
+const drawnCount = computed(() => props.layers.filter((layer) => drawing.value[layer.id]).length);
 const activeLayer = computed(() => layerById(activeLayerId.value));
-const availableShapes = computed(() =>
-  SHAPES.filter(({ value }) => props.layers.some((layer) => layer.shapes.includes(value))),
-);
+const tools = computed<{ value: Tool; label: string; icon: string; disabled: boolean }[]>(() => [
+  {
+    value: "edit",
+    label: "Select",
+    icon: "i-lucide-mouse-pointer-2",
+    disabled: !drawnCount.value,
+  },
+  ...SHAPES.filter(({ value }) => props.layers.some((layer) => layer.shapes.includes(value))).map(
+    (shape) => ({ ...shape, disabled: !activeLayer.value.shapes.includes(shape.value) }),
+  ),
+]);
 
 const toolHint = computed(() => {
   const { target, arrowHint } = activeLayer.value;
   switch (activeTool.value) {
     case "edit":
-      return "Drag a shape to move it or a handle to reshape it. Arrow keys nudge the selection; Delete removes it.";
+      return "Click a shape to select it. Drag a shape to move it or a handle to reshape it. Arrow keys nudge the selection; Delete removes it.";
     case "rectangle":
       return `Drag over the ${target}. Hold Shift for a square. It can reach past the picture edge.`;
     case "ellipse":
@@ -73,10 +84,6 @@ const toolHint = computed(() => {
       return arrowHint ?? "Drag in the direction the arrow should point.";
   }
 });
-
-const selectedLayer = computed(() =>
-  activeTool.value === "edit" ? (selected.value?.layer ?? null) : null,
-);
 
 const selectedPoint = computed(() => {
   const target = selected.value;
@@ -128,6 +135,8 @@ function drawHandle(
 function drawEditHandles(ctx: CanvasRenderingContext2D, width: number, height: number) {
   const unit = displayScale();
   for (const { x, y, target } of frameShapeHandles(drawing.value)) {
+    // Handles on every shape would hide the picture and overlap each other.
+    if (target.layer !== activeLayerId.value) continue;
     const color = layerById(target.layer).style.color;
     const isSelected = isSameTarget(target, selected.value);
     const radius = (target.part === "midpoint" ? 3 : 5) * unit;
@@ -225,17 +234,26 @@ function isNear(a: FramePoint, b: FramePoint) {
 }
 
 function selectTool(tool: Tool) {
+  if (tool !== "edit") lastShape = tool;
   activeTool.value = tool;
   polygonDraft.value = [];
   selected.value = null;
   hovered.value = null;
 }
 
+/** Selects a drawn shape for editing, or starts drawing a missing one. */
 function selectLayer(id: string) {
+  const previous = activeLayer.value;
   activeLayerId.value = id;
+  if (drawing.value[id]) {
+    selectTool("edit");
+    selected.value = { layer: id, part: "body" };
+    return;
+  }
   const { shapes } = activeLayer.value;
-  const tool = activeTool.value;
-  selectTool(tool !== "edit" && shapes.includes(tool) ? tool : shapes[0]);
+  // Tables in a row are often the same shape; an IN arrow after a doorway box is not.
+  const isSameKind = shapes.join() === previous.shapes.join();
+  selectTool(isSameKind && lastShape && shapes.includes(lastShape) ? lastShape : shapes[0]);
 }
 
 function withShape(shape: FrameShape | null, base = drawing.value): FrameDrawing {
@@ -244,13 +262,7 @@ function withShape(shape: FrameShape | null, base = drawing.value): FrameDrawing
 
 function finishDrawing() {
   const missing = props.layers.find((layer) => !drawing.value[layer.id]);
-  if (missing) {
-    activeTool.value = "edit";
-    selectLayer(missing.id);
-  } else {
-    selectTool("edit");
-    selected.value = { layer: activeLayerId.value, part: "body" };
-  }
+  selectLayer(missing?.id ?? activeLayerId.value);
 }
 
 function closePolygon() {
@@ -287,7 +299,13 @@ function onPointerDown(event: PointerEvent) {
   let target: FrameEditTarget | null = null;
   const before = drawing.value;
   if (activeTool.value === "edit") {
-    target = hitTestFrameShapes(coords, drawing.value, displayedFrame(), HANDLE_HIT_RADIUS);
+    target = hitTestFrameShapes(
+      coords,
+      drawing.value,
+      displayedFrame(),
+      HANDLE_HIT_RADIUS,
+      activeLayerId.value,
+    );
     if (target?.part === "midpoint") {
       const { layer, index } = target;
       const shape = drawing.value[layer];
@@ -317,6 +335,7 @@ function onPointerMove(event: PointerEvent) {
         drawing.value,
         displayedFrame(),
         HANDLE_HIT_RADIUS,
+        activeLayerId.value,
       );
     }
     return;
@@ -363,12 +382,9 @@ function removeSelectedPoint() {
   selected.value = { layer, part: "body" };
 }
 
-function removeSelectedShape() {
-  if (!selectedLayer.value) return;
-  drawing.value = { ...drawing.value, [selectedLayer.value]: null };
-  selected.value = null;
-  hovered.value = null;
-  if (isEmpty.value) selectLayer(activeLayerId.value);
+function removeShape(id: string) {
+  drawing.value = { ...drawing.value, [id]: null };
+  selectLayer(id);
 }
 
 const NUDGES: Record<string, [number, number]> = {
@@ -405,21 +421,15 @@ function onKeyDown(event: KeyboardEvent) {
     event.preventDefault();
   } else if (event.key === "Delete" || event.key === "Backspace") {
     if (selected.value.part === "vertex") removeSelectedPoint();
-    else removeSelectedShape();
+    else removeShape(selected.value.layer);
     event.preventDefault();
   }
 }
 
-function clearShapes() {
-  drawing.value = Object.fromEntries(props.layers.map((layer) => [layer.id, null]));
-  resetTool();
-}
-
 function resetTool() {
   drag = null;
-  activeLayerId.value = props.layers[0].id;
-  selectTool("edit");
-  if (isEmpty.value) selectLayer(activeLayerId.value);
+  const missing = props.layers.find((layer) => !drawing.value[layer.id]);
+  selectLayer((missing ?? props.layers[0]).id);
 }
 
 resetTool();
@@ -442,11 +452,17 @@ watch(
       resetTool();
     }
     const added = ids.find((id) => !previous.includes(id));
-    if (added) {
-      activeTool.value = "edit";
-      selectLayer(added);
-    }
+    if (added) selectLayer(added);
   },
+);
+watch(
+  activeLayerId,
+  () => {
+    layerListRef.value
+      ?.querySelector("[data-active=true]")
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  },
+  { flush: "post" },
 );
 watch(polygonDraft, (points) => (drafting.value = points.length > 0), {
   flush: "sync",
@@ -473,115 +489,156 @@ useResizeObserver(canvasRef, drawCanvas);
 </script>
 
 <template>
-  <div class="space-y-4">
-    <div class="flex justify-between items-center">
-      <div v-if="layers.length > 1" class="flex flex-wrap items-center gap-2">
-        <span class="text-xs text-muted">Draw for</span>
-        <UButton
-          v-for="layer in layers"
-          :key="layer.id"
-          :icon="layer.icon"
-          :label="layer.label"
-          :color="activeLayerId === layer.id ? 'primary' : 'neutral'"
-          :variant="activeLayerId === layer.id ? 'subtle' : 'outline'"
-          :aria-pressed="activeLayerId === layer.id"
-          size="xs"
-          :disabled="!interactive"
-          @click="selectLayer(layer.id)"
-        />
-      </div>
-
-      <div v-if="$slots.actions" class="flex flex-wrap items-center gap-2">
-        <slot name="actions" />
-      </div>
-    </div>
-
-    <div class="flex flex-wrap items-center gap-2">
-      <UTheme
-        :props="{
-          button: { size: 'sm', variant: 'outline', color: 'neutral' },
-        }"
-      >
-        <UButton
-          icon="i-lucide-mouse-pointer-2"
-          label="Edit"
-          :color="activeTool === 'edit' ? 'primary' : 'neutral'"
-          :variant="activeTool === 'edit' ? 'solid' : 'outline'"
-          :disabled="!interactive || isEmpty"
-          @click="selectTool('edit')"
-        />
-        <UButton
-          v-if="selectedPoint !== null"
-          icon="i-lucide-circle-minus"
-          label="Remove Point"
-          @click="removeSelectedPoint"
-        />
-        <UButton
-          v-if="selectedLayer"
-          icon="i-lucide-trash-2"
-          label="Remove Shape"
-          color="error"
-          @click="removeSelectedShape"
-        />
-        <UButton
-          icon="i-lucide-eraser"
-          label="Clear"
-          :disabled="!interactive || (isEmpty && !polygonDraft.length)"
-          @click="clearShapes"
-        />
-
-        <UButton
-          v-for="shape in availableShapes"
-          :key="shape.value"
-          :icon="shape.icon"
-          :label="shape.label"
-          :color="activeTool === shape.value ? 'primary' : 'neutral'"
-          :variant="activeTool === shape.value ? 'solid' : 'outline'"
-          :disabled="!interactive || !activeLayer.shapes.includes(shape.value)"
-          @click="selectTool(shape.value)"
-        />
-      </UTheme>
-    </div>
-
-    <slot name="notice" />
-
-    <div
-      class="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg border border-default bg-muted/30"
-    >
-      <div
-        v-if="aspectRatio"
-        class="relative max-h-full max-w-full"
-        :class="aspectRatio >= 16 / 9 ? 'w-full' : 'h-full'"
-        :style="{ aspectRatio }"
-      >
-        <div class="absolute *:size-full" :style="{ inset: FRAME_INSET }">
-          <slot />
+  <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
+    <div class="min-w-0 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Drawing tools"
+            class="flex rounded-lg border border-default bg-muted/30 p-0.5"
+          >
+            <UButton
+              v-for="tool in tools"
+              :key="tool.value"
+              :icon="tool.icon"
+              :label="tool.label"
+              :color="activeTool === tool.value ? 'primary' : 'neutral'"
+              :variant="activeTool === tool.value ? 'subtle' : 'ghost'"
+              :aria-label="tool.label"
+              :aria-pressed="activeTool === tool.value"
+              :ui="{ label: 'hidden sm:inline' }"
+              size="sm"
+              :disabled="!interactive || tool.disabled"
+              @click="selectTool(tool.value)"
+            />
+          </div>
+          <UButton
+            v-if="selectedPoint"
+            icon="i-lucide-circle-minus"
+            label="Remove Point"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            @click="removeSelectedPoint"
+          />
         </div>
-        <canvas
-          ref="canvasRef"
-          tabindex="0"
-          aria-label="Frame shape editor"
-          class="absolute inset-0 size-full touch-none outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          :style="{ cursor: canvasCursor }"
-          @pointerdown="onPointerDown"
-          @pointermove="onPointerMove"
-          @pointerup="onPointerUp"
-          @pointercancel="onPointerCancel"
-          @keydown="onKeyDown"
-        />
+
+        <div v-if="$slots.actions" class="flex items-center gap-1">
+          <slot name="actions" />
+        </div>
       </div>
-      <slot v-else name="placeholder" />
+
+      <slot name="notice" />
+
+      <div
+        class="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg border border-default bg-muted/30"
+      >
+        <div
+          v-if="aspectRatio"
+          class="relative max-h-full max-w-full"
+          :class="aspectRatio >= 16 / 9 ? 'w-full' : 'h-full'"
+          :style="{ aspectRatio }"
+        >
+          <div class="absolute *:size-full" :style="{ inset: FRAME_INSET }">
+            <slot />
+          </div>
+          <canvas
+            ref="canvasRef"
+            tabindex="0"
+            aria-label="Frame shape editor"
+            class="absolute inset-0 size-full touch-none outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            :style="{ cursor: canvasCursor }"
+            @pointerdown="onPointerDown"
+            @pointermove="onPointerMove"
+            @pointerup="onPointerUp"
+            @pointercancel="onPointerCancel"
+            @keydown="onKeyDown"
+          />
+        </div>
+        <slot v-else name="placeholder" />
+      </div>
+
+      <p class="min-h-8 text-xs text-muted">
+        <span class="font-medium text-highlighted">{{ activeLayer.label }}:</span>
+        {{ toolHint }}
+      </p>
     </div>
 
-    <div class="flex flex-wrap items-center gap-3">
-      <UBadge
-        v-for="layer in layers"
-        :key="layer.id"
-        :color="drawing[layer.id] ? 'success' : 'neutral'"
-        variant="subtle"
-        :label="`${layer.label} ${drawing[layer.id] ? 'set' : 'missing'}`"
-      />
+    <!-- On wide screens the list scrolls beside the picture instead of stretching it. -->
+    <div class="relative">
+      <div
+        class="flex max-h-72 flex-col rounded-lg border border-default lg:absolute lg:inset-0 lg:max-h-none"
+      >
+        <div class="flex items-center justify-between gap-2 border-b border-default px-3 py-2.5">
+          <h3 class="text-sm font-medium text-highlighted">{{ layersLabel }}</h3>
+          <span class="text-xs tabular-nums text-muted">
+            {{ drawnCount }} of {{ layers.length }} drawn
+          </span>
+        </div>
+
+        <ul ref="layerListRef" class="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-1.5">
+          <li
+            v-for="layer in layers"
+            :key="layer.id"
+            :data-active="layer.id === activeLayerId"
+            class="flex min-h-10 items-center gap-1 rounded-md pr-1"
+            :class="layer.id === activeLayerId ? 'bg-elevated' : 'hover:bg-elevated/50'"
+          >
+            <button
+              type="button"
+              class="flex min-w-0 items-center gap-2.5 rounded-md py-2 pl-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed"
+              :class="layer.id === activeLayerId && $slots['layer-name'] ? '' : 'flex-1'"
+              :disabled="!interactive"
+              :aria-label="`Select ${layer.label}`"
+              :aria-pressed="layer.id === activeLayerId"
+              @click="selectLayer(layer.id)"
+            >
+              <UIcon
+                :name="layer.icon"
+                class="size-4 shrink-0"
+                :class="drawing[layer.id] ? '' : 'opacity-50'"
+                :style="{ color: layer.style.color }"
+              />
+              <span
+                v-if="layer.id !== activeLayerId || !$slots['layer-name']"
+                class="min-w-0 flex-1 truncate"
+                :class="layer.id === activeLayerId ? 'font-medium text-highlighted' : ''"
+              >
+                {{ layer.label }}
+              </span>
+            </button>
+            <div
+              v-if="layer.id === activeLayerId && $slots['layer-name']"
+              class="min-w-0 flex-1 pl-1"
+            >
+              <slot name="layer-name" :layer="layer" />
+            </div>
+            <span
+              v-if="!drawing[layer.id] && !(layer.id === activeLayerId && $slots['layer-name'])"
+              class="shrink-0 text-xs text-warning"
+              >Not drawn</span
+            >
+            <slot name="layer-action" :layer="layer">
+              <UButton
+                v-if="drawing[layer.id]"
+                icon="i-lucide-trash-2"
+                :aria-label="`Remove ${layer.label} shape`"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                square
+                :disabled="!interactive"
+                @click="removeShape(layer.id)"
+              />
+            </slot>
+          </li>
+        </ul>
+
+        <div v-if="$slots['layers-footer']" class="border-t border-default p-2">
+          <slot name="layers-footer" />
+        </div>
+      </div>
     </div>
-    <p class="min-h-12 text-xs text-muted sm:min-h-4">{{ toolHint }}</p>
   </div>
 </template>

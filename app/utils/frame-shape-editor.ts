@@ -209,16 +209,21 @@ function isInsideArea({ x, y }: FramePoint, { box, shape }: FrameArea) {
   return x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
 }
 
-/** `frame` and `radius` share a unit, normally the CSS pixels of the displayed frame. */
+/**
+ * `frame` and `radius` share a unit, normally the CSS pixels of the displayed frame.
+ * With `handleLayer`, only that layer's handles can be hit.
+ */
 export function hitTestFrameShapes(
   point: FramePoint,
   drawing: FrameDrawing,
   frame: { width: number; height: number },
   radius: number,
+  handleLayer?: string,
 ): FrameEditTarget | null {
   let nearest: FrameEditTarget | null = null;
   let nearestDistance = radius;
   for (const handle of frameShapeHandles(drawing)) {
+    if (handleLayer !== undefined && handle.target.layer !== handleLayer) continue;
     const distance = Math.hypot(
       (handle.x - point.x) * frame.width,
       (handle.y - point.y) * frame.height,

@@ -26,7 +26,7 @@ export function tableZoneLayer({ id, name, kind }: TableZoneDraft): FrameShapeLa
     id,
     label,
     icon: kind === "queue" ? "i-lucide-users" : "i-lucide-utensils",
-    target: kind === "queue" ? "area where customers wait" : `table and its seats for "${label}"`,
+    target: kind === "queue" ? "area where customers wait" : "table and its seats",
     shapes: ["polygon", "rectangle", "ellipse"],
     style: { ...ZONE_STYLES[kind], tag: label, tagText: "#ffffff", tagPosition: "corner" },
   };

@@ -41,6 +41,10 @@ function addZone(kind: TableZoneKind) {
   drafts.value.push(newDraft(kind));
 }
 
+function deleteZone(id: string) {
+  drafts.value = drafts.value.filter((draft) => draft.id !== id);
+}
+
 function onApply({ drawing, image }: { drawing: FrameDrawing; image: string }) {
   emit("apply", {
     tableZones: applyTableZoneDrawing(drafts.value, drawing),
@@ -65,59 +69,61 @@ watch(open, (isOpen) => {
     :layers="layers"
     :initial-drawing="initialDrawing"
     :fallback-image="initialReferenceImage"
-    :apply-disabled="hasUnnamed"
+    layers-label="Tables & queue"
+    :apply-blocker="hasUnnamed ? 'Every table needs a name.' : undefined"
     @apply="onApply"
   >
-    <template #before>
-      <div class="mb-4 space-y-3">
-        <p class="text-xs text-muted">
-          Outline each table together with its seats. Mark the queue where customers wait to be
-          served. The store can have one queue.
-        </p>
-        <ul class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          <li v-for="(draft, index) in drafts" :key="draft.id" class="flex items-center gap-1">
-            <UInput
-              v-model="draft.name"
-              :icon="draft.kind === 'queue' ? 'i-lucide-users' : 'i-lucide-utensils'"
-              :aria-label="draft.kind === 'queue' ? 'Queue name' : 'Table name'"
-              :color="draft.name.trim() ? 'neutral' : 'error'"
-              :highlight="!draft.name.trim()"
-              maxlength="40"
-              size="sm"
-              class="min-w-0 flex-1"
-            />
-            <UButton
-              icon="i-lucide-trash-2"
-              :aria-label="`Delete ${draft.name || 'zone'}`"
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              square
-              :disabled="drafts.length === 1"
-              @click="drafts.splice(index, 1)"
-            />
-          </li>
-        </ul>
-        <div class="flex flex-wrap gap-2">
-          <UButton
-            icon="i-lucide-plus"
-            label="Add Table"
-            color="neutral"
-            variant="outline"
-            size="xs"
-            :disabled="isFull"
-            @click="addZone('table')"
-          />
-          <UButton
-            icon="i-lucide-plus"
-            label="Add Queue"
-            color="neutral"
-            variant="outline"
-            size="xs"
-            :disabled="isFull || queueExists"
-            @click="addZone('queue')"
-          />
-        </div>
+    <template #layer-name="{ layer }">
+      <UInput
+        v-for="draft in drafts.filter(({ id }) => id === layer.id)"
+        :key="draft.id"
+        v-model="draft.name"
+        aria-label="Name"
+        :color="draft.name.trim() ? 'neutral' : 'error'"
+        :highlight="!draft.name.trim()"
+        maxlength="40"
+        size="sm"
+        class="w-full"
+      />
+    </template>
+
+    <template #layer-action="{ layer }">
+      <UButton
+        icon="i-lucide-trash-2"
+        :aria-label="`Delete ${layer.label}`"
+        color="neutral"
+        variant="ghost"
+        size="xs"
+        square
+        :disabled="drafts.length === 1"
+        @click="deleteZone(layer.id)"
+      />
+    </template>
+
+    <template #layers-footer>
+      <div class="grid grid-cols-2 gap-2">
+        <UButton
+          icon="i-lucide-plus"
+          label="Table"
+          aria-label="Add Table"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          block
+          :disabled="isFull"
+          @click="addZone('table')"
+        />
+        <UButton
+          icon="i-lucide-plus"
+          label="Queue"
+          aria-label="Add Queue"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          block
+          :disabled="isFull || queueExists"
+          @click="addZone('queue')"
+        />
       </div>
     </template>
   </FrameCameraShapeModal>

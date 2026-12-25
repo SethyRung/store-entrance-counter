@@ -9,7 +9,9 @@ const props = defineProps<{
   initialDrawing: FrameDrawing;
   /** Previously applied image, shown read-only when no live snapshot is available. */
   fallbackImage: string | null;
-  applyDisabled?: boolean;
+  layersLabel?: string;
+  /** Why the caller can't accept the drawing yet. */
+  applyBlocker?: string;
 }>();
 
 const open = defineModel<boolean>("open", { default: false });
@@ -33,14 +35,16 @@ let loadedImage: HTMLImageElement | null = null;
 let objectUrl: string | null = null;
 let snapshotAbort: AbortController | null = null;
 
+const hasEditableImage = computed(
+  () => isCleanSource.value && Boolean(imageSrc.value) && !loadingSnapshot.value,
+);
+const applyBlocker = computed(() => {
+  if (!hasEditableImage.value) return "Load a camera picture to continue.";
+  if (drafting.value) return "Finish the polygon to continue.";
+  return props.applyBlocker ?? "";
+});
 const canApply = computed(
-  () =>
-    !props.applyDisabled &&
-    isCleanSource.value &&
-    Boolean(imageSrc.value) &&
-    !loadingSnapshot.value &&
-    !drafting.value &&
-    props.layers.every((layer) => drawing.value[layer.id]),
+  () => !applyBlocker.value && props.layers.every((layer) => drawing.value[layer.id]),
 );
 
 function revokeObjectUrl() {
@@ -185,11 +189,9 @@ onBeforeUnmount(() => {
   <UModal
     v-model:open="open"
     :title="title"
-    :ui="{ content: 'sm:max-w-4xl', footer: 'justify-end' }"
+    :ui="{ content: 'sm:max-w-6xl', footer: 'justify-end' }"
   >
     <template #body>
-      <slot name="before" />
-
       <FrameShapeEditor
         v-model="drawing"
         v-model:drafting="drafting"
@@ -197,15 +199,26 @@ onBeforeUnmount(() => {
         :aspect-ratio="imageSrc && !loadingSnapshot ? aspectRatio : null"
         :disabled="!isCleanSource"
         :show-shapes="isCleanSource"
+        :layers-label="layersLabel"
       >
+        <template v-if="$slots['layer-name']" #layer-name="slotProps">
+          <slot name="layer-name" v-bind="slotProps" />
+        </template>
+        <template v-if="$slots['layer-action']" #layer-action="slotProps">
+          <slot name="layer-action" v-bind="slotProps" />
+        </template>
+        <template v-if="$slots['layers-footer']" #layers-footer>
+          <slot name="layers-footer" />
+        </template>
+
         <template #actions>
           <UButton
             v-if="persisted"
             icon="i-lucide-refresh-cw"
             label="Refresh Snapshot"
             color="neutral"
-            variant="outline"
-            size="xs"
+            variant="ghost"
+            size="sm"
             :loading="loadingSnapshot"
             @click="fetchLiveSnapshot"
           />
@@ -213,8 +226,8 @@ onBeforeUnmount(() => {
             icon="i-lucide-upload"
             label="Upload Frame"
             color="neutral"
-            variant="outline"
-            size="xs"
+            variant="ghost"
+            size="sm"
             @click="fileInputRef?.click()"
           />
           <input
@@ -251,6 +264,7 @@ onBeforeUnmount(() => {
     </template>
 
     <template #footer="{ close }">
+      <p class="min-w-0 flex-1 truncate text-xs text-muted" role="status">{{ applyBlocker }}</p>
       <UButton label="Cancel" color="neutral" variant="ghost" @click="close" />
       <UButton
         icon="i-lucide-check"

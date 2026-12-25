@@ -31,10 +31,10 @@ Repeat this for each camera that will contribute to the count.
 
 1. Set **Camera angle** to match the view. Enable **Entrance counting** for cameras that show the same physical doorway. Set other cameras to **Preview only**.
 2. Click **Calibrate Doorway** or **Recalibrate**. Use **Refresh Snapshot** for a saved camera or **Upload Frame** with a clear JPEG, PNG, or WebP frame from that camera.
-3. Under **Draw for**, choose **Doorway** and mark the threshold people cross with a **Rectangle**, **Ellipse**, or **Polygon**. Then choose **IN** and either draw an **Arrow** from outside the doorway toward the store interior, or mark the area just inside the store with one of the other shapes.
+3. In the **Areas** list, choose **Doorway** and mark the threshold people cross with a **Rectangle**, **Ellipse**, or **Polygon**. Then choose **IN** and either draw an **Arrow** from outside the doorway toward the store interior, or mark the area just inside the store with one of the other shapes.
    - Drag to draw a rectangle, ellipse, or arrow. Hold **Shift** for a square or circle. For a polygon, click each corner, then click the first point to close it.
-   - Use **Edit** to adjust a shape. Drag inside it to move it, or drag its handles to reshape it. Drag a small midpoint handle to add a polygon point.
-   - Select a shape and click **Remove Shape** or press **Delete** to remove it. With a polygon point selected, **Delete** removes only that point.
+   - Click a shape, or its name in the list, to select it. Drag inside it to move it, or drag its handles to reshape it. Drag a small midpoint handle to add a polygon point.
+   - Click the trash icon next to its name or press **Delete** to remove it and draw it again. With a polygon point selected, **Delete** removes only that point.
    - Press the arrow keys to nudge the selected shape or handle. Hold **Shift** for larger steps.
 4. Click **Apply Calibration**. In **Doorway description (sent to Gemini)**, describe where the doorway appears and which screen direction means entering. For example, “The glass doorway is at the upper right. People enter by moving diagonally down and left onto the café floor.”
 5. Click **Save Settings**. Recalibrate if the camera moves or its view changes.
@@ -52,7 +52,7 @@ Repeat this for each camera that will contribute to the count.
 **Table Diary** shows which tables are occupied, need cleaning, or are clean, and how many people are waiting.
 
 1. In **Settings → Cameras**, click **Set Up Tables** on a camera that sees the tables. If it doesn't show the entrance, turn off **Entrance counting** for it.
-2. Outline each table together with its seats. Use **Add Table** for more tables and **Add Queue** for the area where customers wait. The store can have one queue. Mark each table on one camera only. If the picture cuts a table off, let its outline reach into the margin around the picture.
+2. Outline each table together with its seats. In the list beside the picture, use **+ Table** for more tables and **+ Queue** for the area where customers wait. Select a table to rename it. The store can have one queue. Mark each table on one camera only. If the picture cuts a table off, let its outline reach into the margin around the picture.
 3. Click **Apply Zones**, then **Save Settings**. Redraw the zones if the camera moves.
 4. In **Settings → Counting & AI**, set the **Check interval**. Each check sends one paid Gemini request per camera with tables.
 5. Click **Start** on **Table Diary** or **Live Monitor**. Both pages control the same session, so entrance counting starts and stops too.
