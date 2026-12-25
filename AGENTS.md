@@ -35,7 +35,7 @@ Only `test/unit/` exists. Vitest also defines `nuxt` and `e2e` projects, but the
 1. **`cctv-camera.ts`**: one FFmpeg process per camera, producing a main and a grid JPEG stream. Capture runs only while counting, being viewed, or serving a snapshot. Frames are buffered only while counting.
 2. **`cctv-worker.ts`**: a 250 ms tick drives cameras and closes a window every `clipDurationSec`. Each window also captures `clipOverlapSec` of earlier footage as context. No frames → `skipped`; full queue → `dropped`. Session state (`stopped`/`running`/`paused`) is persisted and restored on boot; control and reload commands are serialized.
 3. **`scoring-queue.ts`**: bounded concurrency. Inserts the row as `scoring`, encodes each camera's clip, calls the counter, then persists the result.
-4. **`clip-encoder.ts`**: burns in `[CONTEXT]`/`[COUNT]` labels and the doorway overlay. The overlay falls back from SVG (`rsvg-convert`) to box only; `overlayMode` tells the prompt what is actually drawn, so keep the two in sync.
+4. **`clip-encoder.ts`**: burns in `[CONTEXT]`/`[COUNT]` labels and the caller's overlay (`doorway-clip-overlay.ts` for the entrance). The overlay falls back from SVG (`rsvg-convert`) to box only; `overlayMode` tells the prompt what is actually drawn, so keep the two in sync.
 5. **`count-entrance-window.ts`**: sends all camera angles in one request, so a crossing seen by several cameras is counted once. Entries and exits are parsed independently; one direction may be `null` with an `errorMessage` while the window is still `scored`.
 
 ### Data invariants

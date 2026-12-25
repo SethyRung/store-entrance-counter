@@ -3,9 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DoorwayGeometry } from "#shared/types/counter";
-import { DOORWAY_OVERLAY_COLORS, computeDoorwayOverlayLayout } from "#shared/utils/doorway-overlay";
-import type { FrameAreaLayout } from "#shared/utils/frame-shape";
+import type { FrameArea } from "#shared/types/frame-shape";
 import type { CctvFrame } from "#server/utils/cctv-camera";
 
 const SOF_MARKERS = new Set([
@@ -13,6 +11,12 @@ const SOF_MARKERS = new Set([
 ]);
 
 export type ClipOverlayMode = "svg" | "box_only" | "none";
+
+export interface ClipOverlay {
+  renderSvg: (width: number, height: number) => Buffer;
+  /** Drawn by FFmpeg when the SVG can't be rendered. */
+  fallback: { box: FrameArea["box"]; color: string };
+}
 
 export interface EncodedClipResult {
   videoMp4: Buffer;
@@ -43,15 +47,6 @@ export function readJpegDimensions(jpeg: Buffer): { width: number; height: numbe
     offset += segmentLength;
   }
   return null;
-}
-
-function escapeXml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&apos;");
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -85,59 +80,6 @@ export function resampleFramesToGrid(
     });
   }
   return resampled;
-}
-
-function buildAreaSvg(
-  { box, shape }: FrameAreaLayout,
-  strokeWidth: number,
-  fill: string,
-  stroke: string,
-): string {
-  const style = `fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"`;
-  if (shape.type === "ellipse") {
-    return `<ellipse cx="${shape.cx}" cy="${shape.cy}" rx="${shape.rx}" ry="${shape.ry}" ${style} />`;
-  }
-  if (shape.type === "polygon") {
-    const points = shape.points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
-    return `<polygon points="${points}" stroke-linejoin="round" ${style} />`;
-  }
-  return `<rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" ${style} rx="4" />`;
-}
-
-function buildInLabelSvg(x: number, y: number, fontSize: number): string {
-  return `<rect x="${(x - 14).toFixed(1)}" y="${(y - fontSize).toFixed(1)}" width="28" height="${fontSize + 4}" fill="${DOORWAY_OVERLAY_COLORS.inBg}" rx="3" />
-  <text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" fill="${DOORWAY_OVERLAY_COLORS.inText}" font-family="sans-serif" font-size="${fontSize}" font-weight="700">IN</text>`;
-}
-
-export function buildDoorwayOverlaySvg(
-  width: number,
-  height: number,
-  geometry: DoorwayGeometry,
-  label: string,
-): Buffer {
-  const layout = computeDoorwayOverlayLayout(width, height, geometry);
-  const { box, arrow, inArea, fontSize, strokeWidth } = layout;
-
-  const tagText = label ? `DOOR · ${label}` : "DOOR";
-  const tagY = Math.max(fontSize + 6, box.y - 6);
-  const [p0, p1, p2] = arrow.headPoints;
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}">
-  ${inArea ? buildAreaSvg(inArea, strokeWidth, DOORWAY_OVERLAY_COLORS.inFill, DOORWAY_OVERLAY_COLORS.arrow) : ""}
-  ${buildAreaSvg(layout, strokeWidth, DOORWAY_OVERLAY_COLORS.boxFill, DOORWAY_OVERLAY_COLORS.boxStroke)}
-  <rect x="${box.x}" y="${Math.max(0, tagY - fontSize - 4)}" width="${Math.min(layout.width - box.x, tagText.length * Math.round(fontSize * 0.62) + 14)}" height="${fontSize + 6}" fill="${DOORWAY_OVERLAY_COLORS.tagBg}" rx="3" />
-  <text x="${box.x + 6}" y="${tagY - 2}" fill="${DOORWAY_OVERLAY_COLORS.tagText}" font-family="sans-serif" font-size="${fontSize}" font-weight="700">${escapeXml(tagText)}</text>
-  ${
-    arrow.hasArrow
-      ? `<line x1="${arrow.x1.toFixed(1)}" y1="${arrow.y1.toFixed(1)}" x2="${arrow.shaftEndX.toFixed(1)}" y2="${arrow.shaftEndY.toFixed(1)}" stroke="${DOORWAY_OVERLAY_COLORS.arrow}" stroke-width="${strokeWidth + 1}" stroke-linecap="round" />
-  <polygon points="${p0[0].toFixed(1)},${p0[1].toFixed(1)} ${p1[0].toFixed(1)},${p1[1].toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}" fill="${DOORWAY_OVERLAY_COLORS.arrow}" />
-  ${buildInLabelSvg(arrow.labelX, arrow.labelY, fontSize)}`
-      : ""
-  }
-  ${inArea ? buildInLabelSvg(inArea.box.x + inArea.box.width / 2, inArea.box.y + inArea.box.height / 2 + fontSize / 2, fontSize) : ""}
-</svg>`;
-
-  return Buffer.from(svg, "utf8");
 }
 
 function renderSvgToPng(svg: Buffer, signal?: AbortSignal): Promise<Buffer> {
@@ -222,10 +164,9 @@ export interface EncodeClipOptions {
   frames: readonly CctvFrame[];
   fps: number;
   overlapSec: number;
-  cameraLabel: string;
   captureFromMs?: number;
   windowEndMs?: number;
-  doorGeometry?: DoorwayGeometry | null;
+  overlay?: ClipOverlay | null;
   signal?: AbortSignal;
 }
 
@@ -249,10 +190,9 @@ export async function encodeAnnotatedClip(options: EncodeClipOptions): Promise<E
   const evenH = Math.max(2, dims.height - (dims.height % 2));
 
   try {
-    if (options.doorGeometry) {
+    if (options.overlay) {
       try {
-        const svg = buildDoorwayOverlaySvg(evenW, evenH, options.doorGeometry, options.cameraLabel);
-        const png = await renderSvgToPng(svg, options.signal);
+        const png = await renderSvgToPng(options.overlay.renderSvg(evenW, evenH), options.signal);
         overlayPath = join(tmpdir(), `entrance-overlay-${id}.png`);
         await writeFile(overlayPath, png);
         overlayMode = "svg";
@@ -294,8 +234,8 @@ export async function encodeAnnotatedClip(options: EncodeClipOptions): Promise<E
           filters.push(`[base][1:v]overlay=0:0[out]`);
         }
       } else {
-        const fallbackBox = options.doorGeometry
-          ? `,${buildFallbackDrawbox(evenW, evenH, options.doorGeometry)}`
+        const fallbackBox = options.overlay
+          ? `,${buildFallbackDrawbox(evenW, evenH, options.overlay.fallback)}`
           : "";
         filters.push(`${baseChain}${fallbackBox}${drawtextChain ? `,${drawtextChain}` : ""}[out]`);
       }
@@ -338,12 +278,16 @@ export async function encodeAnnotatedClip(options: EncodeClipOptions): Promise<E
   }
 }
 
-function buildFallbackDrawbox(width: number, height: number, geometry: DoorwayGeometry): string {
-  const x = Math.round(clamp(geometry.box.x, 0, 1) * width);
-  const y = Math.round(clamp(geometry.box.y, 0, 1) * height);
-  const w = Math.max(4, Math.round(clamp(geometry.box.width, 0, 1) * width));
-  const h = Math.max(4, Math.round(clamp(geometry.box.height, 0, 1) * height));
-  return `drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=0x10b981@0.85:t=3`;
+function buildFallbackDrawbox(
+  width: number,
+  height: number,
+  { box, color }: ClipOverlay["fallback"],
+): string {
+  const x = Math.round(clamp(box.x, 0, 1) * width);
+  const y = Math.round(clamp(box.y, 0, 1) * height);
+  const w = Math.max(4, Math.round(clamp(box.width, 0, 1) * width));
+  const h = Math.max(4, Math.round(clamp(box.height, 0, 1) * height));
+  return `drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=${color}@0.85:t=3`;
 }
 
 function buildPhaseDrawtextFilters(overlapSec: number): string {

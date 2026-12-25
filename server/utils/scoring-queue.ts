@@ -3,6 +3,7 @@ import type { CameraCountingMetadata } from "#shared/utils/settings";
 import type { CctvCamera, CctvFrame } from "#server/utils/cctv-camera";
 import type { encodeAnnotatedClip } from "#server/utils/clip-encoder";
 import type { EntranceClipInput, EntranceWindowCounter } from "#server/utils/count-entrance-window";
+import { createDoorwayClipOverlay } from "#server/utils/doorway-clip-overlay";
 
 export interface CameraRuntimeEntry {
   id: string;
@@ -174,14 +175,14 @@ export class WindowScoringQueue {
 
       const settledClips = await Promise.allSettled(
         job.captured.map(async (item): Promise<EntranceClipInput> => {
+          const doorGeometry = item.entry.metadata?.doorGeometry ?? null;
           const { videoMp4, overlayMode } = await this.options.encodeClip({
             frames: item.frames,
             fps: job.config.clipFps,
             overlapSec: job.overlapSec,
-            cameraLabel: item.entry.label,
             captureFromMs: job.captureFromMs,
             windowEndMs: job.windowEndMs,
-            doorGeometry: item.entry.metadata?.doorGeometry,
+            overlay: doorGeometry && createDoorwayClipOverlay(doorGeometry, item.entry.label),
             signal: job.signal,
           });
           return {
@@ -189,7 +190,7 @@ export class WindowScoringQueue {
             label: item.entry.label,
             viewSide: item.entry.metadata?.viewSide ?? "outside",
             doorNotes: item.entry.metadata?.doorNotes ?? "",
-            doorGeometry: item.entry.metadata?.doorGeometry ?? null,
+            doorGeometry,
             referenceImage: item.entry.metadata?.referenceImage ?? null,
             overlayMode,
             videoMp4,

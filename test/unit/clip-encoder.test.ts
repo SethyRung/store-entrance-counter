@@ -3,11 +3,14 @@ import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import type { FrameAreaOutline } from "#shared/types/frame-shape";
 import {
-  buildDoorwayOverlaySvg,
   encodeAnnotatedClip,
   readJpegDimensions,
   resampleFramesToGrid,
 } from "#server/utils/clip-encoder";
+import {
+  buildDoorwayOverlaySvg,
+  createDoorwayClipOverlay,
+} from "#server/utils/doorway-clip-overlay";
 
 const execFileAsync = promisify(execFile);
 
@@ -121,11 +124,13 @@ describe("clip-encoder", () => {
       overlapSec: 1,
       captureFromMs: now,
       windowEndMs: now + 1666,
-      cameraLabel: "Outside Entrance",
-      doorGeometry: {
-        box: { x: 0.25, y: 0.2, width: 0.35, height: 0.6 },
-        arrow: { fromX: 0.4, fromY: 0.75, toX: 0.4, toY: 0.35 },
-      },
+      overlay: createDoorwayClipOverlay(
+        {
+          box: { x: 0.25, y: 0.2, width: 0.35, height: 0.6 },
+          arrow: { fromX: 0.4, fromY: 0.75, toX: 0.4, toY: 0.35 },
+        },
+        "Outside Entrance",
+      ),
     });
 
     expect(result.overlayMode).toBe("svg");

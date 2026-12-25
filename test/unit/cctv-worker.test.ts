@@ -229,11 +229,12 @@ it("excludes cameras with only stale overlap frames and survives partial encode 
   });
 
   const countWindow = vi.fn(async () => defaultDecision);
-  const encodeClip = vi.fn(async ({ cameraLabel }) => {
-    if (cameraLabel === "Broken Cam") {
+  const encodeClip = vi.fn(async ({ frames }) => {
+    const source = frames[0]?.data.toString();
+    if (source === "broken-encode") {
       throw new Error("Encoder error");
     }
-    return { videoMp4: Buffer.from(`mp4:${cameraLabel}`), overlayMode: "none" as const };
+    return { videoMp4: Buffer.from(`mp4:${source}`), overlayMode: "none" as const };
   });
   const { persistence, updated } = createMemoryPersistence();
 
