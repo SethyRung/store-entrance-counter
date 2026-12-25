@@ -1,17 +1,11 @@
 <script setup lang="ts">
 import type { TableDiaryConfig } from "#shared/types/tables";
 
-const props = defineProps<{
-  /** Cameras with at least one zone. */
-  cameraCount: number;
+defineProps<{
   disabled?: boolean;
 }>();
 
 const config = defineModel<TableDiaryConfig>({ required: true });
-
-const checksPerHour = computed(() =>
-  Math.round((3600 / config.value.checkIntervalSec) * props.cameraCount),
-);
 </script>
 
 <template>
@@ -38,13 +32,5 @@ const checksPerHour = computed(() =>
         class="w-full"
       />
     </UFormField>
-
-    <p class="mt-4 text-sm text-muted">
-      <template v-if="cameraCount">
-        ≈{{ formatNumber(checksPerHour) }} paid Gemini requests per hour across
-        {{ cameraCount }} camera(s).
-      </template>
-      <template v-else>No tables are set up yet, so Table Diary makes no requests.</template>
-    </p>
   </UCard>
 </template>

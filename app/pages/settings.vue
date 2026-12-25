@@ -36,15 +36,16 @@ const formState = reactive<SettingsFormState>({
   cameras: [],
 });
 
-const countingCameras = computed(() =>
+const connectedCameras = computed(() =>
   formState.cameras.filter(
     (cam) =>
-      cam.doorGeometry &&
-      (cam.hasUrl ||
-        cam.useGlobalChannel !== undefined ||
-        rtspUrlSchema.safeParse(cam.rtspUrl).success),
+      cam.hasUrl ||
+      cam.useGlobalChannel !== undefined ||
+      rtspUrlSchema.safeParse(cam.rtspUrl).success,
   ),
 );
+const countingCameras = computed(() => connectedCameras.value.filter((cam) => cam.doorGeometry));
+const tableCameras = computed(() => connectedCameras.value.filter((cam) => cam.tableZones.length));
 
 const serverSettings = ref<AdminSettingsResponse | null>(null);
 const loading = ref(false);
@@ -68,10 +69,6 @@ const tableSetupCamera = computed(() =>
 const otherTableZones = computed(() =>
   formState.cameras.flatMap((cam) => (cam === tableSetupCamera.value ? [] : cam.tableZones)),
 );
-const tableCameraCount = computed(
-  () => formState.cameras.filter((cam) => cam.tableZones.length).length,
-);
-
 function snapshotState() {
   return JSON.stringify({
     geminiApiKey: formState.geminiApiKey.trim(),
@@ -462,14 +459,19 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm("Leave with unsaved sett
                   v-model:gemini-api-key="formState.geminiApiKey"
                   v-model:clear-gemini-api-key="formState.clearGeminiApiKey"
                   v-model:counting="formState.counting"
-                  :cameras="countingCameras"
                   :has-gemini-api-key="serverSettings.hasGeminiApiKey"
                   :disabled="saving"
                 />
                 <SettingsTableDiaryCard
                   v-model="formState.tableDiary"
-                  :camera-count="tableCameraCount"
                   :disabled="saving"
+                  class="mt-6"
+                />
+                <SettingsUsageCard
+                  :counting="formState.counting"
+                  :table-diary="formState.tableDiary"
+                  :cameras="countingCameras"
+                  :table-cameras="tableCameras"
                   class="mt-6"
                 />
               </template>

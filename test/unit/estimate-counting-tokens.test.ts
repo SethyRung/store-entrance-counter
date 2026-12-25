@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { DEFAULT_COUNTING_CONFIG } from "#shared/utils/settings";
 import {
   estimateCountingTokens,
+  estimateTableTokens,
   formatEstimatedCountingCost,
 } from "~/utils/estimate-counting-tokens";
 
@@ -35,4 +36,24 @@ it("prices Decision 2 input tokens in USD and preserves sub-cent costs", () => {
   expect(formatEstimatedCountingCost(1_000_000)).toBe("$0.10");
   expect(formatEstimatedCountingCost(2740)).toBe("$0.000274");
   expect(formatEstimatedCountingCost(328800)).toBe("$0.03288");
+});
+
+it("estimates one table request per camera for each check", () => {
+  const cameras = [
+    {
+      tableZones: [{ kind: "table" }, { kind: "queue" }],
+      tableReferenceImage: "data:image/jpeg;base64,AA==",
+    },
+    { tableZones: [{ kind: "table" }], tableReferenceImage: null },
+  ] as const;
+  // 1120 + 560 + 300 + 400 for the first camera, 1120 + 300 + 250 for the second.
+  expect(estimateTableTokens({ checkIntervalSec: 15 }, cameras)).toEqual({
+    requestsPerHour: 480,
+    perHour: 240 * (2380 + 1670),
+  });
+  expect(estimateTableTokens({ checkIntervalSec: 15 }, [])).toEqual({
+    requestsPerHour: 0,
+    perHour: 0,
+  });
+  expect(estimateTableTokens({ checkIntervalSec: 0 }, cameras)).toBeNull();
 });
