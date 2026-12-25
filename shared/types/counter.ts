@@ -1,4 +1,5 @@
 import type { FrameArea, FrameArrow } from "#shared/types/frame-shape";
+import type { TableDiaryStatus } from "#shared/types/tables";
 
 export type CctvCameraStatus = "live" | "connecting" | "retrying" | "idle";
 export type CctvOverallCameraStatus = CctvCameraStatus | "unconfigured";
@@ -102,6 +103,7 @@ export interface CctvStatus {
   todayExits: number | null;
   estimatedOccupancy: number | null;
   countError: boolean;
+  tables: TableDiaryStatus;
 }
 
 export interface DailyCustomerEntry {

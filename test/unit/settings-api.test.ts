@@ -9,7 +9,11 @@ import { CctvWorker, type CountingSession } from "#server/utils/cctv-worker";
 import type { EntranceWindowCounter } from "#server/utils/count-entrance-window";
 import type { CameraRuntimeEntry } from "#server/utils/monitor";
 import { ApiResponseCode } from "#shared/types/response";
-import { CAMERA_ID_PATTERN, DEFAULT_COUNTING_CONFIG } from "#shared/utils/settings";
+import {
+  CAMERA_ID_PATTERN,
+  DEFAULT_COUNTING_CONFIG,
+  normalizeCameraMetadata,
+} from "#shared/utils/settings";
 import { DEFAULT_TABLE_DIARY_CONFIG } from "#shared/utils/tables";
 
 const client = new PGlite();
@@ -608,13 +612,7 @@ describe("CctvWorker.reload", () => {
           id: "entrance",
           label: "Main Entrance",
           camera: source(),
-          metadata: {
-            enabledForCounting: true,
-            viewSide: "outside",
-            doorNotes: "",
-            doorGeometry: null,
-            referenceImage: null,
-          },
+          metadata: normalizeCameraMetadata({ viewSide: "outside" }),
         },
       ],
     ]);
@@ -657,13 +655,7 @@ describe("CctvWorker.reload", () => {
         id: "inside",
         label: "Inside Door",
         camera: source(),
-        metadata: {
-          enabledForCounting: true,
-          viewSide: "inside",
-          doorNotes: "",
-          doorGeometry: null,
-          referenceImage: null,
-        },
+        metadata: normalizeCameraMetadata({ viewSide: "inside" }),
       });
     });
     expect(worker.status()).toMatchObject({

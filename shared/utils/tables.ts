@@ -34,3 +34,6 @@ export function findTableZoneConflict(zones: readonly TableZone[]): string | nul
   }
   return null;
 }
+
+/** The highest count the model can report, meaning "this many or more". */
+export const MAX_ZONE_PEOPLE = 20;

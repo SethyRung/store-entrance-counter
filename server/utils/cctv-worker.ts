@@ -8,7 +8,9 @@ import type {
   CountingAction,
   CountingConfigSummary,
 } from "#shared/types/counter";
+import type { TableDiaryConfig } from "#shared/types/tables";
 import { DEFAULT_COUNTING_CONFIG } from "#shared/utils/settings";
+import { DEFAULT_TABLE_DIARY_CONFIG } from "#shared/utils/tables";
 import type { cctvSession } from "#server/db/schema";
 import type { CameraBufferConfig, CctvFrame } from "#server/utils/cctv-camera";
 import { encodeAnnotatedClip } from "#server/utils/clip-encoder";
@@ -16,6 +18,8 @@ import type { EntranceWindowCounter } from "#server/utils/count-entrance-window"
 import { EntranceMonitor, type WindowPersistence } from "#server/utils/entrance-monitor";
 import type { CameraRuntimeEntry } from "#server/utils/monitor";
 import { MonitorRunner } from "#server/utils/monitor-runner";
+import type { TableReader } from "#server/utils/read-tables";
+import { TableMonitor, type TableCheckPersistence } from "#server/utils/table-monitor";
 
 function waitForInterval(ms: number, signal: AbortSignal) {
   if (signal.aborted) return Promise.reject(signal.reason);
@@ -50,6 +54,9 @@ type WorkerOptions = {
   counter: EntranceWindowCounter;
   encodeClip?: typeof encodeAnnotatedClip;
   persistWindow?: WindowPersistence;
+  tableDiaryConfig?: () => TableDiaryConfig;
+  tableReader?: TableReader;
+  tableChecks?: TableCheckPersistence;
   load: () => Promise<CountingSession>;
   save: (session: CountingSession) => Promise<void>;
   maxConcurrentScoring?: number;
@@ -63,6 +70,7 @@ export class CctvWorker {
   #closeController = new AbortController();
   #entrance: EntranceMonitor;
   #entranceRunner: MonitorRunner;
+  #tables: TableMonitor;
   /** Add a runner here to analyze the same cameras for another feature. */
   #runners: MonitorRunner[];
   #commands = Promise.resolve();
@@ -84,7 +92,21 @@ export class CctvWorker {
       maxPending: options.maxPendingWindows ?? 10,
       onQueueChange: onChange,
     });
-    this.#runners = [this.#entranceRunner];
+    this.#tables = new TableMonitor({
+      cameras: options.cameras,
+      config: () => ({
+        ...(this.options.tableDiaryConfig?.() ?? DEFAULT_TABLE_DIARY_CONFIG),
+        storeTimezone: this.#getConfig().storeTimezone,
+      }),
+      reader: () => this.options.tableReader ?? {},
+      persistence: options.tableChecks,
+      onChange,
+    });
+    this.#runners = [
+      this.#entranceRunner,
+      // One at a time: the timeline needs checks in order.
+      new MonitorRunner(this.#tables, { maxConcurrent: 1, maxPending: 1, onQueueChange: onChange }),
+    ];
     this.#timer.unref();
     this.#tick();
   }
@@ -115,6 +137,7 @@ export class CctvWorker {
   #stopRun() {
     for (const runner of this.#runners) runner.stop();
     this.#entrance.clearRun();
+    this.#tables.clearError();
   }
 
   #startRunners() {
@@ -158,6 +181,7 @@ export class CctvWorker {
       config: this.#getConfig(),
       queue: this.#entranceRunner.queueStatus,
       ...this.#entrance.status(),
+      tables: this.#tables.status(),
     };
   }
 
@@ -206,6 +230,7 @@ export class CctvWorker {
       if (state === "running") {
         this.#startRunners();
         this.#entrance.clearError();
+        this.#tables.clearError();
         void this.#entrance.refreshToday();
       } else if (state === "paused") {
         for (const runner of this.#runners) runner.pause();
@@ -393,8 +418,9 @@ export class CctvWorker {
         }
       }
       this.#entrance.clearError();
+      this.#tables.clearError();
       this.#tick();
-      await this.#entrance.refreshToday();
+      await Promise.all([this.#entrance.refreshToday(), this.#tables.restore()]);
       this.#notifyStatus();
       return this.status();
     });
@@ -420,6 +446,7 @@ export class CctvWorker {
             this.#startRunners();
           }
           void this.#entrance.refreshToday();
+          void this.#tables.restore();
           this.#tick();
           this.#notifyStatus();
         },

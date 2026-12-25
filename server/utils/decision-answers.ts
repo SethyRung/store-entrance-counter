@@ -9,6 +9,14 @@ export const noulAnswerSchema = z.object({
   confidence: probabilitySchema,
 });
 
+export function createChoiceAnswerSchema<const Option extends string>(options: readonly Option[]) {
+  return z.object({
+    type: z.literal("choice"),
+    choice: z.enum(options),
+    confidence: probabilitySchema,
+  });
+}
+
 export function createScoreAnswerSchema(criteriaLength: number) {
   const validKeys = Array.from({ length: criteriaLength }, (_, idx) => String(idx));
   return z.object({

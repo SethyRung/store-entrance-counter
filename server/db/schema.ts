@@ -12,6 +12,7 @@ import {
   timestamp,
 } from "drizzle-orm/pg-core";
 import type { CountingWindowCorrection } from "#shared/types/counter";
+import type { ZoneReading } from "#shared/types/tables";
 
 export const cctvSession = pgTable("cctv_session", {
   id: integer().primaryKey(),
@@ -68,4 +69,15 @@ export const countingWindows = pgTable(
   (table) => [
     index("counting_windows_store_date_window_start_idx").on(table.storeDate, table.windowStart),
   ],
+);
+
+export const tableChecks = pgTable(
+  "table_checks",
+  {
+    id: text("id").primaryKey(),
+    storeDate: date("store_date", { mode: "string" }).notNull(),
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull(),
+    readings: jsonb("readings").$type<ZoneReading[]>().notNull(),
+  },
+  (table) => [index("table_checks_store_date_checked_at_idx").on(table.storeDate, table.checkedAt)],
 );
