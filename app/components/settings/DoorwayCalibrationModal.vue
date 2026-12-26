@@ -26,8 +26,8 @@ function onApply({ drawing, image }: { drawing: FrameDrawing; image: string }) {
 <template>
   <FrameCameraShapeModal
     v-model:open="open"
-    :title="`Calibrate Doorway — ${cameraLabel || 'Camera'}`"
-    apply-label="Apply Calibration"
+    :title="`Set Up Doorway — ${cameraLabel || 'Camera'}`"
+    apply-label="Apply Doorway"
     :camera-id="cameraId"
     :persisted="persisted"
     :layers="DOORWAY_LAYERS"

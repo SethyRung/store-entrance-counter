@@ -16,10 +16,22 @@ const isAdmin = computed(() => isAdminUser(user.value) && !forbidden.value);
 
 const SETTINGS_SECTIONS = [
   { label: "Cameras", value: "cameras", slot: "cameras" as const, icon: "i-lucide-cctv" },
-  { label: "Counting & AI", value: "counting", slot: "counting" as const, icon: "i-lucide-cpu" },
+  { label: "Store", value: "store", slot: "store" as const, icon: "i-lucide-store" },
+  {
+    label: "Monitoring",
+    value: "monitoring",
+    slot: "monitoring" as const,
+    icon: "i-lucide-activity",
+  },
+  { label: "Gemini", value: "gemini", slot: "gemini" as const, icon: "i-lucide-sparkles" },
 ] satisfies TabsItem[];
 
-const activeSection = ref("cameras");
+const { tab } = useRoute().query;
+const activeSection = ref(
+  SETTINGS_SECTIONS.find((section) => section.value === tab)?.value ?? "cameras",
+);
+const selectedCameraKey = ref("");
+const advancedOpen = ref(false);
 
 interface SettingsFormState {
   geminiApiKey: string;
@@ -303,11 +315,14 @@ async function saveSettings() {
       return;
     }
 
+    // A new camera's key changes once it has a saved ID.
+    const selectedIndex = formState.cameras.findIndex((cam) => cam.key === selectedCameraKey.value);
     applyResponse(res.data);
+    selectedCameraKey.value = formState.cameras[selectedIndex]?.key ?? "";
     await fetchStatus();
     toast.add({
       title: "Settings saved",
-      description: `Revision ${res.data.version} applied to the CCTV worker.`,
+      description: "The cameras are using the new settings.",
       color: "success",
       icon: "i-lucide-check",
     });
@@ -325,13 +340,22 @@ async function onFormError(event: FormErrorEvent) {
   const first = event.errors[0];
   if (!first) return;
   saveError.value = first.message;
-  if (/^(gemini|counting|tableDiary)/.test(first.name ?? "")) {
-    activeSection.value = "counting";
+  const name = first.name ?? "";
+  if (name.startsWith("gemini")) {
+    activeSection.value = "gemini";
+  } else if (/^counting\.store/.test(name)) {
+    activeSection.value = "store";
+  } else if (/^(counting|tableDiary)/.test(name)) {
+    activeSection.value = "monitoring";
+    if (!/\.(clipDurationSec|checkIntervalSec)$/.test(name)) advancedOpen.value = true;
   } else {
     activeSection.value = "cameras";
+    selectedCameraKey.value = formState.cameras[Number(name.split(".")[1])]?.key ?? "";
   }
-  await nextTick();
-  const input = first.id ? document.getElementById(first.id) : null;
+  // The new tab only becomes focusable once it has been painted.
+  await new Promise(requestAnimationFrame);
+  // A camera that was not on screen had no input to give the error an ID.
+  const input = first.id ? document.getElementById(first.id) : document.getElementsByName(name)[0];
   input?.focus({ preventScroll: true });
   input?.scrollIntoView({ block: "center" });
 }
@@ -349,20 +373,11 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm("Leave with unsaved sett
 
         <template #right>
           <template v-if="isAdmin">
-            <UButton
-              type="submit"
-              form="settings-form"
-              icon="i-lucide-save"
-              label="Save Settings"
-              color="primary"
-              :loading="saving"
-              :disabled="!serverSettings?.encryptionReady || !dirty || !!loadError"
-            />
-
             <CctvSessionToggle />
 
             <UButton
               icon="i-lucide-refresh-cw"
+              aria-label="Reload settings"
               color="neutral"
               variant="ghost"
               :loading="loading"
@@ -374,34 +389,6 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm("Leave with unsaved sett
           <UColorModeButton />
         </template>
       </UDashboardNavbar>
-
-      <UDashboardToolbar v-if="isAdmin && serverSettings">
-        <template #left>
-          <div class="flex flex-wrap items-center gap-2 text-xs text-muted">
-            <UBadge
-              :color="dirty ? 'warning' : 'neutral'"
-              variant="subtle"
-              size="sm"
-              :label="dirty ? 'Unsaved changes' : `Revision ${serverSettings.version}`"
-            />
-            <span v-if="serverSettings.updatedAt">
-              Updated {{ formatRelativeTime(serverSettings.updatedAt) }}
-            </span>
-            <span v-else>Not configured yet</span>
-          </div>
-        </template>
-
-        <template #right>
-          <UBadge
-            :color="serverSettings.encryptionReady ? 'success' : 'warning'"
-            variant="subtle"
-            size="sm"
-            :label="
-              serverSettings.encryptionReady ? 'Encryption ready' : 'NUXT_APP_SECRET required'
-            "
-          />
-        </template>
-      </UDashboardToolbar>
     </template>
 
     <template #body>
@@ -427,25 +414,6 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm("Leave with unsaved sett
             description="Set a persistent NUXT_APP_SECRET of at least 32 characters on the server before saving RTSP URLs or a Gemini API key."
           />
 
-          <UAlert
-            v-if="saveError"
-            :color="isConflict ? 'warning' : 'error'"
-            variant="subtle"
-            :icon="isConflict ? 'i-lucide-git-compare' : 'i-lucide-circle-alert'"
-            :title="isConflict ? 'Settings conflict' : 'Settings not saved'"
-            :description="saveError"
-          >
-            <template v-if="isConflict" #actions>
-              <UButton
-                label="Reload latest"
-                color="neutral"
-                variant="outline"
-                size="xs"
-                @click="loadSettings"
-              />
-            </template>
-          </UAlert>
-
           <UForm
             v-if="serverSettings && !loadError"
             id="settings-form"
@@ -465,15 +433,22 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm("Leave with unsaved sett
               v-model="activeSection"
               :items="SETTINGS_SECTIONS"
               :unmount-on-hide="false"
-              color="primary"
+              variant="link"
               :ui="{
-                list: 'hidden sm:inline-flex',
-                content: 'pt-4',
+                list: 'hidden sm:flex',
+                content: 'pt-6',
               }"
             >
+              <template v-if="serverSettings.updatedAt" #list-trailing>
+                <span class="ms-auto self-center text-xs text-muted">
+                  Saved {{ formatRelativeTime(serverSettings.updatedAt) }}
+                </span>
+              </template>
+
               <template #cameras>
                 <SettingsCamerasCard
                   v-model="formState.cameras"
+                  v-model:selected-key="selectedCameraKey"
                   v-model:global-rtsp="formState.globalRtsp"
                   :has-global-rtsp="serverSettings.hasGlobalRtsp"
                   :disabled="saving"
@@ -483,18 +458,25 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm("Leave with unsaved sett
                 />
               </template>
 
-              <template #counting>
-                <SettingsCountingCard
-                  v-model:gemini-api-key="formState.geminiApiKey"
-                  v-model:clear-gemini-api-key="formState.clearGeminiApiKey"
+              <template #store>
+                <SettingsStoreCard v-model="formState.counting" :disabled="saving" />
+              </template>
+
+              <template #monitoring>
+                <SettingsMonitoringCard
                   v-model:counting="formState.counting"
-                  :has-gemini-api-key="serverSettings.hasGeminiApiKey"
+                  v-model:table-diary="formState.tableDiary"
+                  v-model:advanced-open="advancedOpen"
                   :disabled="saving"
                 />
-                <SettingsTableDiaryCard
-                  v-model="formState.tableDiary"
+              </template>
+
+              <template #gemini>
+                <SettingsGeminiCard
+                  v-model:gemini-api-key="formState.geminiApiKey"
+                  v-model:clear-gemini-api-key="formState.clearGeminiApiKey"
+                  :has-gemini-api-key="serverSettings.hasGeminiApiKey"
                   :disabled="saving"
-                  class="mt-6"
                 />
                 <SettingsUsageCard
                   :counting="formState.counting"
@@ -539,6 +521,43 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm("Leave with unsaved sett
             @apply="handleCounterApplied"
           />
         </template>
+      </div>
+    </template>
+
+    <template #footer>
+      <div
+        v-if="isAdmin && serverSettings && !loadError && (dirty || saveError)"
+        class="shrink-0 border-t border-default bg-default px-4 py-3 sm:px-6"
+      >
+        <div class="mx-auto w-full max-w-5xl space-y-3 sm:px-6">
+          <UAlert
+            v-if="saveError"
+            :color="isConflict ? 'warning' : 'error'"
+            variant="subtle"
+            :icon="isConflict ? 'i-lucide-git-compare' : 'i-lucide-circle-alert'"
+            :title="isConflict ? 'Settings conflict' : 'Settings not saved'"
+            :description="saveError"
+          />
+          <div class="flex items-center justify-between gap-3">
+            <p class="text-sm font-medium text-highlighted">Unsaved changes</p>
+            <div class="flex items-center gap-2">
+              <UButton
+                :label="isConflict ? 'Reload latest' : 'Discard'"
+                color="neutral"
+                variant="ghost"
+                :disabled="saving"
+                @click="reloadSettings"
+              />
+              <UButton
+                type="submit"
+                form="settings-form"
+                label="Save Settings"
+                :loading="saving"
+                :disabled="!serverSettings.encryptionReady || !dirty"
+              />
+            </div>
+          </div>
+        </div>
       </div>
     </template>
   </UDashboardPanel>

@@ -59,17 +59,17 @@ function applySettings({ data }: FormSubmitEvent<z.output<typeof schema>>) {
 <template>
   <UModal
     v-model:open="open"
-    title="Global RTSP Setup"
+    title="Recorder Setup"
     :description="
       hasSaved
-        ? 'Use the saved connection or enter new global defaults.'
-        : 'Enter the IP and credentials for your camera or recorder.'
+        ? 'Add cameras from the saved recorder, or replace its connection.'
+        : 'Connect to your recorder once and add its cameras by channel.'
     "
     :ui="{ footer: 'justify-end' }"
   >
     <UButton
       type="button"
-      label="Global RTSP Setup"
+      label="Recorder Setup"
       variant="outline"
       size="sm"
       :disabled="disabled"
@@ -157,7 +157,7 @@ function applySettings({ data }: FormSubmitEvent<z.output<typeof schema>>) {
       <UButton
         type="submit"
         :form="formId"
-        :label="state.range ? 'Generate Cameras' : 'Apply Defaults'"
+        :label="state.range ? 'Generate Cameras' : 'Apply Connection'"
         :disabled="disabled || (!state.connection && !state.range && !stagedConnection)"
       />
     </template>

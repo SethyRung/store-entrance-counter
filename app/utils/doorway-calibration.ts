@@ -1,12 +1,6 @@
 import type { DoorwayGeometry } from "#shared/types/counter";
-import type { FrameArea } from "#shared/types/frame-shape";
 import { DOORWAY_OVERLAY_COLORS } from "#shared/utils/doorway-overlay";
-import {
-  frameShapeLabel,
-  isFrameArrow,
-  type FrameDrawing,
-  type FrameShapeLayer,
-} from "~/utils/frame-shape-editor";
+import { isFrameArrow, type FrameDrawing, type FrameShapeLayer } from "~/utils/frame-shape-editor";
 
 export const DOORWAY_LAYERS: readonly [FrameShapeLayer, ...FrameShapeLayer[]] = [
   {
@@ -52,14 +46,4 @@ export function drawingToDoorwayGeometry(drawing: FrameDrawing): DoorwayGeometry
   const { door, in: inside } = drawing;
   if (!door || !inside || isFrameArrow(door)) return null;
   return { ...door, ...(isFrameArrow(inside) ? { arrow: inside } : { inArea: inside }) };
-}
-
-export function doorwaySummary(geometry: DoorwayGeometry) {
-  const describe = (area: FrameArea) =>
-    `${frameShapeLabel(area)} (${area.box.x.toFixed(2)}, ${area.box.y.toFixed(2)})`;
-  const { arrow, inArea } = geometry;
-  if (arrow) {
-    return `${describe(geometry)} · IN arrow to (${arrow.toX.toFixed(2)}, ${arrow.toY.toFixed(2)})`;
-  }
-  return inArea ? `${describe(geometry)} · IN ${describe(inArea)}` : describe(geometry);
 }

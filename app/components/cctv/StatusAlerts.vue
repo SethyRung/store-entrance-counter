@@ -12,14 +12,15 @@ const setupAlert = computed(() => {
       icon: "i-lucide-key-round",
       title: "Gemini API key missing",
       description: "Save a Gemini API key in Settings before starting.",
+      to: "/settings?tab=gemini",
     };
   }
   if (!cameras.some((cam) => cam.calibrated) && !tables.zones.length && !orders.configured) {
     return {
       icon: "i-lucide-camera-off",
       title: "Nothing to monitor",
-      description:
-        "Calibrate a doorway, or set up tables or a counter, on at least one camera in Settings.",
+      description: "Set up a doorway, tables, or a counter on at least one camera in Settings.",
+      to: "/settings",
     };
   }
   return null;
@@ -45,7 +46,9 @@ const reviewReason = computed(() => {
     v-if="setupAlert"
     color="warning"
     variant="subtle"
-    v-bind="setupAlert"
+    :icon="setupAlert.icon"
+    :title="setupAlert.title"
+    :description="setupAlert.description"
     orientation="horizontal"
     :actions="[
       {
@@ -53,7 +56,7 @@ const reviewReason = computed(() => {
         icon: 'i-lucide-settings',
         color: 'neutral',
         variant: 'outline',
-        to: '/settings',
+        to: setupAlert.to,
       },
     ]"
   />

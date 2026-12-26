@@ -38,6 +38,7 @@ const emit = defineEmits<{
 
 const cameras = defineModel<CameraFormRow[]>({ required: true });
 const globalRtsp = defineModel<RtspConnection>("globalRtsp");
+const selectedKey = defineModel<string>("selectedKey", { required: true });
 const globalSetupOpen = ref(false);
 const revealedKeys = reactive<Record<string, boolean>>({});
 const dragIndex = ref<number | null>(null);
@@ -52,10 +53,78 @@ const availableSlots = computed(() => MAX_CAMERAS - cameras.value.length);
 const canSort = computed(() => !props.disabled && cameras.value.length > 1);
 
 const viewSideItems: { label: string; value: CameraViewSide }[] = [
-  { label: "Outside (facing entrance)", value: "outside" },
-  { label: "Inside (facing entrance)", value: "inside" },
-  { label: "Overhead (top-down)", value: "overhead" },
+  { label: "Outside, facing the entrance", value: "outside" },
+  { label: "Inside, facing the entrance", value: "inside" },
+  { label: "Overhead, looking down", value: "overhead" },
 ];
+
+// Small screens show the list until a camera is chosen; wider ones always show a camera.
+const shownIndex = computed(() =>
+  Math.max(
+    0,
+    cameras.value.findIndex((cam) => cam.key === selectedKey.value),
+  ),
+);
+const shown = computed(() => cameras.value[shownIndex.value]);
+
+const features = computed(() => {
+  const cam = shown.value;
+  if (!cam) return [];
+  return [
+    {
+      title: "Entrance counting",
+      icon: "i-lucide-door-open",
+      active: Boolean(cam.doorGeometry),
+      clearable: Boolean(cam.doorGeometry || cam.referenceImage || cam.hasReferenceImage),
+      image: cam.referenceImage,
+      summary: cam.doorGeometry
+        ? "Counts people entering and leaving."
+        : "Mark the doorway to count people entering and leaving.",
+      action: cam.doorGeometry ? "Edit Doorway" : "Set Up Doorway",
+      edit: () => emit("calibrate", shownIndex.value),
+      clear: () => clearCalibration(cam),
+    },
+    {
+      title: "Table Diary",
+      icon: "i-lucide-utensils",
+      active: cam.tableZones.length > 0,
+      clearable: cam.tableZones.length > 0,
+      image: cam.tableReferenceImage,
+      summary: cam.tableZones.length
+        ? cam.tableZones.map((zone) => zone.name).join(", ")
+        : "Mark tables and the queue to track cleaning and waiting.",
+      action: cam.tableZones.length ? "Edit Tables" : "Set Up Tables",
+      edit: () => emit("setUpTables", shownIndex.value),
+      clear: () => clearTables(cam),
+    },
+    {
+      title: "Order counting",
+      icon: "i-lucide-shopping-bag",
+      active: Boolean(cam.counterArea),
+      clearable: Boolean(cam.counterArea),
+      image: cam.counterReferenceImage,
+      summary: cam.counterArea
+        ? "Compares orders here with walk-ins."
+        : "Mark where customers order to check the entrance count.",
+      action: cam.counterArea ? "Edit Counter" : "Set Up Counter",
+      edit: () => emit("setUpCounter", shownIndex.value),
+      clear: () => clearCounter(cam),
+    },
+  ];
+});
+
+function cameraImage(cam: CameraFormRow) {
+  return cam.referenceImage ?? cam.tableReferenceImage ?? cam.counterReferenceImage;
+}
+
+function cameraRoles(cam: CameraFormRow) {
+  const roles = [
+    cam.doorGeometry && "Entrance",
+    cam.tableZones.length && "Tables",
+    cam.counterArea && "Orders",
+  ].filter(Boolean);
+  return roles.join(" · ") || "Preview only";
+}
 
 function newCamera(channel?: number): CameraFormRow {
   return {
@@ -73,7 +142,10 @@ function newCamera(channel?: number): CameraFormRow {
 }
 
 function addCamera() {
-  if (availableSlots.value > 0) cameras.value.push(newCamera());
+  if (availableSlots.value <= 0) return;
+  const cam = newCamera();
+  cameras.value.push(cam);
+  selectedKey.value = cam.key;
 }
 
 function configureGlobalRtsp(connection?: RtspConnection, range?: { first: number; last: number }) {
@@ -110,6 +182,7 @@ function removeCamera(index: number) {
   const removed = cameras.value.splice(index, 1)[0];
   if (removed) {
     delete revealedKeys[removed.key];
+    selectedKey.value = "";
   }
 }
 
@@ -149,10 +222,6 @@ function onDragStart(index: number, event: DragEvent) {
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", String(index));
-    const card = (event.currentTarget as HTMLElement | null)?.closest("[data-camera-card]");
-    if (card instanceof HTMLElement) {
-      event.dataTransfer.setDragImage(card, 24, 24);
-    }
   }
 }
 
@@ -180,396 +249,312 @@ function onDragEnd() {
 </script>
 
 <template>
-  <UCard :ui="{ footer: 'flex justify-center' }">
+  <UCard :ui="{ body: 'p-0 sm:p-0' }">
     <template #header>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="text-base font-semibold text-highlighted">Cameras</h2>
-          <p class="text-xs text-muted">
-            Stream credentials are encrypted with AES-256-GCM before storage in
-            <code class="font-mono">app_settings</code>. Cameras with a doorway marked count one
-            shared entrance.
-          </p>
+          <p class="text-sm text-muted">Choose a camera to change what it watches.</p>
         </div>
 
-        <SettingsGlobalRtspSetup
-          v-model:open="globalSetupOpen"
-          :available-slots="availableSlots"
-          :has-saved="hasGlobalRtsp"
-          :staged-connection="globalRtsp"
-          :disabled="disabled"
-          @configure="configureGlobalRtsp"
-        />
+        <div class="flex flex-wrap items-center gap-2">
+          <SettingsGlobalRtspSetup
+            v-model:open="globalSetupOpen"
+            :available-slots="availableSlots"
+            :has-saved="hasGlobalRtsp"
+            :staged-connection="globalRtsp"
+            :disabled="disabled"
+            @configure="configureGlobalRtsp"
+          />
+          <UButton
+            type="button"
+            icon="i-lucide-plus"
+            label="Add Camera"
+            size="sm"
+            :disabled="disabled || !availableSlots"
+            @click="addCamera"
+          />
+        </div>
       </div>
     </template>
 
     <UEmpty
-      v-if="cameras.length === 0"
+      v-if="!shown"
       icon="i-lucide-camera-off"
       variant="naked"
-      title="No cameras configured"
-      description="Use Global RTSP Setup to generate cameras by channel, or add a camera individually."
+      title="No cameras yet"
+      description="Use Recorder Setup to add every camera on one recorder, or add a single camera."
     />
 
-    <div v-else class="space-y-4">
-      <div
-        v-for="(cam, index) in cameras"
-        :key="cam.key"
-        data-camera-card
-        class="space-y-4 rounded-lg border p-4 transition-colors"
-        :class="[
-          dropIndex === index && dragIndex !== null && dragIndex !== index
-            ? 'border-primary ring-1 ring-primary bg-primary/5'
-            : 'border-default',
-          dragIndex === index ? 'opacity-60' : '',
-        ]"
-        @dragover="onDragOver(index, $event)"
-        @drop="onDrop(index, $event)"
+    <div v-else class="lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]">
+      <ul
+        aria-label="Cameras"
+        class="space-y-1 p-2 lg:block lg:border-e lg:border-default"
+        :class="{ hidden: selectedKey }"
       >
-        <div
+        <li
+          v-for="(cam, index) in cameras"
+          :key="cam.key"
           :draggable="canSort"
-          class="flex flex-wrap items-center justify-between gap-3"
-          :class="canSort ? 'cursor-grab active:cursor-grabbing' : ''"
+          class="flex items-center rounded-lg ring-inset transition-colors"
+          :class="[
+            cam === shown ? 'lg:bg-elevated' : 'hover:bg-elevated/50',
+            dragIndex !== null && dropIndex === index && dragIndex !== index
+              ? 'ring-1 ring-primary'
+              : '',
+            dragIndex === index ? 'opacity-60' : '',
+          ]"
           @dragstart="onDragStart(index, $event)"
+          @dragover="onDragOver(index, $event)"
+          @drop="onDrop(index, $event)"
           @dragend="onDragEnd"
         >
-          <div class="flex flex-wrap items-center gap-2">
-            <UIcon
-              v-if="cameras.length > 1"
-              name="i-lucide-grip-vertical"
-              class="size-4 shrink-0 text-muted"
+          <button
+            type="button"
+            class="flex min-w-0 flex-1 items-center gap-3 rounded-lg p-2 text-left focus-visible:outline-2 focus-visible:outline-primary"
+            :aria-current="cam === shown ? 'true' : undefined"
+            @click="selectedKey = cam.key"
+          >
+            <img
+              v-if="cameraImage(cam)"
+              :src="cameraImage(cam)!"
+              alt=""
+              draggable="false"
+              class="h-10 w-16 shrink-0 rounded-md object-cover"
             />
-            <span class="text-xs font-medium uppercase tracking-wider text-muted">
-              Camera {{ index + 1 }}
+            <span
+              v-else
+              class="flex h-10 w-16 shrink-0 items-center justify-center rounded-md bg-accented/50 text-muted"
+            >
+              <UIcon name="i-lucide-cctv" class="size-4" />
             </span>
-            <UBadge
-              :color="cam.persisted && cam.hasUrl ? 'success' : 'neutral'"
-              variant="subtle"
-              size="sm"
-              :label="cam.persisted && cam.hasUrl ? 'Saved' : 'New'"
-            />
-            <UBadge
-              v-if="cam.doorGeometry"
-              color="primary"
-              variant="subtle"
-              size="sm"
-              label="Entrance"
-            />
-            <UBadge
-              v-if="cam.tableZones.length"
-              color="info"
-              variant="subtle"
-              size="sm"
-              label="Table Diary"
-            />
-            <UBadge
-              v-if="cam.counterArea"
-              color="warning"
-              variant="subtle"
-              size="sm"
-              label="Orders"
-            />
-            <UBadge
-              v-if="!cam.doorGeometry && !cam.tableZones.length && !cam.counterArea"
-              color="neutral"
-              variant="subtle"
-              size="sm"
-              label="Preview Only"
-            />
-            <UBadge
-              v-if="cam.persisted && cam.id"
-              color="neutral"
-              variant="outline"
-              size="sm"
-              class="font-mono"
-              :label="cam.id"
-            />
-          </div>
+            <span class="min-w-0 flex-1">
+              <span class="block truncate text-sm font-medium text-highlighted">
+                {{ cam.label || "Unnamed camera" }}
+              </span>
+              <span class="block truncate text-xs text-muted">{{ cameraRoles(cam) }}</span>
+            </span>
+            <UBadge v-if="!cam.persisted" color="warning" variant="subtle" size="sm" label="New" />
+          </button>
+          <UIcon
+            v-if="canSort"
+            name="i-lucide-grip-vertical"
+            class="mx-1 size-4 shrink-0 cursor-grab text-dimmed max-lg:hidden"
+          />
+        </li>
+      </ul>
 
-          <div class="flex items-center gap-1">
+      <section
+        :key="shown.key"
+        :aria-label="shown.label || 'Unnamed camera'"
+        class="min-w-0 lg:block"
+        :class="{ hidden: !selectedKey }"
+      >
+        <div class="flex items-center gap-1 border-b border-default px-4 py-3 sm:px-6">
+          <UButton
+            type="button"
+            icon="i-lucide-arrow-left"
+            aria-label="Back to cameras"
+            color="neutral"
+            variant="ghost"
+            class="-ms-2 lg:hidden"
+            @click="selectedKey = ''"
+          />
+          <h3 class="min-w-0 flex-1 truncate font-semibold text-highlighted">
+            {{ shown.label || "Unnamed camera" }}
+          </h3>
+          <template v-if="cameras.length > 1">
             <UButton
-              v-if="cameras.length > 1"
+              type="button"
               icon="i-lucide-arrow-up"
+              aria-label="Move camera up"
               color="neutral"
               variant="ghost"
-              square
-              :disabled="disabled || index === 0"
-              @click="moveCamera(index, index - 1)"
+              :disabled="disabled || shownIndex === 0"
+              @click="moveCamera(shownIndex, shownIndex - 1)"
             />
             <UButton
-              v-if="cameras.length > 1"
+              type="button"
               icon="i-lucide-arrow-down"
+              aria-label="Move camera down"
               color="neutral"
               variant="ghost"
-              square
-              :disabled="disabled || index === cameras.length - 1"
-              @click="moveCamera(index, index + 1)"
+              :disabled="disabled || shownIndex === cameras.length - 1"
+              @click="moveCamera(shownIndex, shownIndex + 1)"
             />
-            <UButton
-              icon="i-lucide-trash-2"
-              color="error"
-              variant="ghost"
-              :disabled="disabled"
-              @click="removeCamera(index)"
-            />
-          </div>
+          </template>
+          <UButton
+            type="button"
+            icon="i-lucide-trash-2"
+            aria-label="Remove camera"
+            color="error"
+            variant="ghost"
+            :disabled="disabled"
+            @click="removeCamera(shownIndex)"
+          />
         </div>
 
-        <div class="grid gap-4 sm:grid-cols-2">
-          <UFormField
-            :name="`cameras.${index}.label`"
-            label="Label"
-            required
-            help="Display name shown on Live Monitor and passed to Gemini."
-          >
-            <UInput
-              :id="`settings-camera-${cam.key}-label`"
-              v-model="cam.label"
-              placeholder="Outside Front Left"
-              :disabled="disabled"
-              class="w-full"
-            />
-          </UFormField>
-
-          <UFormField
-            :name="`cameras.${index}.rtspUrl`"
-            label="RTSP URL"
-            :required="!cam.persisted && cam.useGlobalChannel === undefined"
-            :help="
-              cam.useGlobalChannel !== undefined
-                ? `Save Settings to use global RTSP for channel ${cam.useGlobalChannel}.`
-                : cam.persisted && cam.hasUrl
-                  ? 'Saved securely. Leave blank to keep; enter a new rtsp:// or rtsps:// URL to replace.'
-                  : 'Full rtsp:// or rtsps:// stream URL (credentials included).'
-            "
-          >
-            <template #hint>
-              <UButton
-                type="button"
-                label="Reset to Global"
-                variant="link"
-                size="xs"
+        <div class="space-y-6 p-4 sm:p-6">
+          <div class="space-y-4">
+            <UFormField :name="`cameras.${shownIndex}.label`" label="Name" required>
+              <UInput
+                :id="`settings-camera-${shown.key}-label`"
+                v-model="shown.label"
+                placeholder="Front door"
                 :disabled="disabled"
-                @click="openReset(cam)"
+                class="w-full"
               />
-            </template>
-            <UInput
-              :id="`settings-camera-${cam.key}-url`"
-              v-model="cam.rtspUrl"
-              :type="revealedKeys[cam.key] ? 'text' : 'password'"
-              :placeholder="
-                cam.useGlobalChannel !== undefined
-                  ? `Global RTSP · Channel ${cam.useGlobalChannel}`
-                  : cam.persisted && cam.hasUrl
-                    ? '•••••••• (unchanged)'
-                    : 'rtsp://user:password@ip:554/Streaming/Channels/id'
+            </UFormField>
+
+            <UFormField
+              :name="`cameras.${shownIndex}.rtspUrl`"
+              label="Stream URL"
+              :required="!shown.persisted && shown.useGlobalChannel === undefined"
+              :help="
+                shown.useGlobalChannel !== undefined
+                  ? `Uses channel ${shown.useGlobalChannel} on the recorder once you save.`
+                  : shown.persisted && shown.hasUrl
+                    ? 'Stored encrypted. Leave blank to keep it.'
+                    : 'The full rtsp:// or rtsps:// address, including the username and password.'
               "
-              :disabled="disabled"
-              class="w-full font-mono"
-              @update:model-value="cam.useGlobalChannel = undefined"
             >
-              <template #trailing>
-                <button
+              <template #hint>
+                <UButton
                   type="button"
-                  class="text-muted hover:text-default"
-                  @click="revealedKeys[cam.key] = !revealedKeys[cam.key]"
-                >
-                  <UIcon
-                    :name="revealedKeys[cam.key] ? 'i-lucide-eye-off' : 'i-lucide-eye'"
-                    class="size-4"
-                  />
-                </button>
+                  label="Use Recorder"
+                  variant="link"
+                  size="xs"
+                  class="p-0"
+                  :disabled="disabled"
+                  @click="openReset(shown)"
+                />
               </template>
-            </UInput>
-          </UFormField>
-        </div>
+              <UInput
+                :id="`settings-camera-${shown.key}-url`"
+                v-model="shown.rtspUrl"
+                :type="revealedKeys[shown.key] ? 'text' : 'password'"
+                autocomplete="new-password"
+                :placeholder="
+                  shown.useGlobalChannel !== undefined
+                    ? `Recorder · Channel ${shown.useGlobalChannel}`
+                    : shown.persisted && shown.hasUrl
+                      ? '•••••••• (unchanged)'
+                      : 'rtsp://user:password@ip:554/Streaming/Channels/101'
+                "
+                :disabled="disabled"
+                class="w-full font-mono"
+                @update:model-value="shown.useGlobalChannel = undefined"
+              >
+                <template #trailing>
+                  <button
+                    type="button"
+                    class="text-muted hover:text-default"
+                    :aria-label="revealedKeys[shown.key] ? 'Hide stream URL' : 'Show stream URL'"
+                    @click="revealedKeys[shown.key] = !revealedKeys[shown.key]"
+                  >
+                    <UIcon
+                      :name="revealedKeys[shown.key] ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+                      class="size-4"
+                    />
+                  </button>
+                </template>
+              </UInput>
+            </UFormField>
+          </div>
 
-        <div class="grid gap-4 border-t border-default pt-4 sm:grid-cols-2">
-          <UFormField :name="`cameras.${index}.viewSide`" label="Camera angle">
-            <USelect
-              v-model="cam.viewSide"
-              :items="viewSideItems"
-              :disabled="disabled"
-              class="w-full"
-            />
-          </UFormField>
+          <div>
+            <h4 class="text-sm font-medium text-highlighted">What this camera watches</h4>
+            <ul class="mt-2 divide-y divide-default rounded-lg border border-default">
+              <li
+                v-for="feature in features"
+                :key="feature.title"
+                class="flex flex-wrap items-center gap-3 p-3"
+              >
+                <img
+                  v-if="feature.image"
+                  :src="feature.image"
+                  :alt="`${feature.title} area on ${shown.label || 'this camera'}`"
+                  class="h-14 w-24 shrink-0 rounded-md object-cover"
+                />
+                <span
+                  v-else
+                  class="flex h-14 w-24 shrink-0 items-center justify-center rounded-md"
+                  :class="feature.active ? 'bg-primary/10 text-primary' : 'bg-elevated text-muted'"
+                >
+                  <UIcon :name="feature.icon" class="size-5" />
+                </span>
+                <div class="min-w-40 flex-1">
+                  <p class="flex items-center gap-2 text-sm font-medium text-highlighted">
+                    {{ feature.title }}
+                    <UBadge
+                      v-if="feature.active"
+                      color="success"
+                      variant="subtle"
+                      size="sm"
+                      label="On"
+                    />
+                  </p>
+                  <p class="text-sm text-muted">{{ feature.summary }}</p>
+                </div>
+                <div class="flex items-center gap-1">
+                  <UButton
+                    v-if="feature.clearable"
+                    type="button"
+                    label="Clear"
+                    :aria-label="`Clear ${feature.title}`"
+                    color="neutral"
+                    variant="ghost"
+                    size="sm"
+                    :disabled="disabled"
+                    @click="feature.clear"
+                  />
+                  <UButton
+                    type="button"
+                    :label="feature.action"
+                    color="neutral"
+                    variant="outline"
+                    size="sm"
+                    :disabled="disabled"
+                    @click="feature.edit"
+                  />
+                </div>
+              </li>
+            </ul>
+          </div>
 
-          <UFormField
-            :name="`cameras.${index}.doorNotes`"
-            label="Doorway description (sent to Gemini)"
-            help="Describe where the door is and what direction means entering."
-          >
-            <UInput
-              v-model="cam.doorNotes"
-              placeholder="e.g. Glass door center-right; walking toward the counter = entering"
-              :disabled="disabled"
-              class="w-full"
-            />
-          </UFormField>
-        </div>
-
-        <div
-          class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default bg-muted/20 p-3"
-        >
-          <div class="flex items-center gap-3">
-            <img
-              v-if="cam.referenceImage"
-              :src="cam.referenceImage"
-              :alt="`Doorway reference for ${cam.label || 'camera'}`"
-              class="h-14 w-24 shrink-0 rounded border border-default object-cover"
-            />
-            <div
-              v-else
-              class="flex h-14 w-24 shrink-0 items-center justify-center rounded border border-dashed border-default bg-default text-muted"
+          <div v-if="shown.doorGeometry" class="space-y-4">
+            <h4 class="text-sm font-medium text-highlighted">Help Gemini read the doorway</h4>
+            <UFormField :name="`cameras.${shownIndex}.viewSide`" label="Camera position">
+              <USelect
+                v-model="shown.viewSide"
+                :items="viewSideItems"
+                :disabled="disabled"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              :name="`cameras.${shownIndex}.doorNotes`"
+              label="Doorway description"
+              help="Say where the door is and which way people move when they enter."
             >
-              <UIcon name="i-lucide-scan" class="size-5" />
-            </div>
-
-            <div class="text-xs">
-              <p class="font-medium text-highlighted">Entrance counting</p>
-              <p class="text-muted">
-                {{
-                  cam.doorGeometry
-                    ? doorwaySummary(cam.doorGeometry)
-                    : "Mark the doorway and IN direction to count people entering and leaving."
-                }}
-              </p>
-            </div>
-          </div>
-
-          <div class="flex items-center gap-2">
-            <UButton
-              icon="i-lucide-crosshair"
-              :label="cam.doorGeometry ? 'Recalibrate' : 'Calibrate Doorway'"
-              color="primary"
-              variant="outline"
-              size="xs"
-              :disabled="disabled"
-              @click="emit('calibrate', index)"
-            />
-            <UButton
-              v-if="cam.doorGeometry || cam.referenceImage || cam.hasReferenceImage"
-              icon="i-lucide-x"
-              label="Clear"
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              :disabled="disabled"
-              @click="clearCalibration(cam)"
-            />
+              <UTextarea
+                v-model="shown.doorNotes"
+                :rows="3"
+                :maxlength="300"
+                placeholder="Glass door on the right. People enter by walking toward the counter."
+                :disabled="disabled"
+                class="w-full"
+              />
+            </UFormField>
           </div>
         </div>
-
-        <div
-          class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default bg-muted/20 p-3"
-        >
-          <div class="flex items-center gap-3">
-            <img
-              v-if="cam.tableReferenceImage"
-              :src="cam.tableReferenceImage"
-              :alt="`Table zones for ${cam.label || 'camera'}`"
-              class="h-14 w-24 shrink-0 rounded border border-default object-cover"
-            />
-            <div
-              v-else
-              class="flex h-14 w-24 shrink-0 items-center justify-center rounded border border-dashed border-default bg-default text-muted"
-            >
-              <UIcon name="i-lucide-utensils" class="size-5" />
-            </div>
-
-            <div class="min-w-0 text-xs">
-              <p class="font-medium text-highlighted">Table Diary</p>
-              <p class="text-muted">
-                {{
-                  cam.tableZones.length
-                    ? cam.tableZones.map((zone) => zone.name).join(", ")
-                    : "Mark tables and the queue to track cleaning and waiting."
-                }}
-              </p>
-            </div>
-          </div>
-
-          <div class="flex items-center gap-2">
-            <UButton
-              icon="i-lucide-utensils"
-              :label="cam.tableZones.length ? 'Edit Tables' : 'Set Up Tables'"
-              color="primary"
-              variant="outline"
-              size="xs"
-              :disabled="disabled"
-              @click="emit('setUpTables', index)"
-            />
-            <UButton
-              v-if="cam.tableZones.length"
-              icon="i-lucide-x"
-              label="Clear"
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              :disabled="disabled"
-              @click="clearTables(cam)"
-            />
-          </div>
-        </div>
-
-        <div
-          class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default bg-muted/20 p-3"
-        >
-          <div class="flex items-center gap-3">
-            <img
-              v-if="cam.counterReferenceImage"
-              :src="cam.counterReferenceImage"
-              :alt="`Counter area for ${cam.label || 'camera'}`"
-              class="h-14 w-24 shrink-0 rounded border border-default object-cover"
-            />
-            <div
-              v-else
-              class="flex h-14 w-24 shrink-0 items-center justify-center rounded border border-dashed border-default bg-default text-muted"
-            >
-              <UIcon name="i-lucide-shopping-bag" class="size-5" />
-            </div>
-
-            <div class="min-w-0 text-xs">
-              <p class="font-medium text-highlighted">Order counting</p>
-              <p class="text-muted">
-                {{
-                  cam.counterArea
-                    ? "Orders here are compared with walk-ins."
-                    : "Mark where customers order to check the entrance count."
-                }}
-              </p>
-            </div>
-          </div>
-
-          <div class="flex items-center gap-2">
-            <UButton
-              icon="i-lucide-shopping-bag"
-              :label="cam.counterArea ? 'Edit Counter' : 'Set Up Counter'"
-              color="primary"
-              variant="outline"
-              size="xs"
-              :disabled="disabled"
-              @click="emit('setUpCounter', index)"
-            />
-            <UButton
-              v-if="cam.counterArea"
-              icon="i-lucide-x"
-              label="Clear"
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              :disabled="disabled"
-              @click="clearCounter(cam)"
-            />
-          </div>
-        </div>
-      </div>
+      </section>
     </div>
 
     <UModal
       v-model:open="resetOpen"
-      title="Reset to Global RTSP"
-      :description="`Use the shared connection for ${resetCamera?.label || 'this camera'}.`"
+      title="Use Recorder"
+      :description="`Use the shared recorder connection for ${resetCamera?.label || 'this camera'}.`"
       :ui="{ footer: 'justify-end' }"
     >
       <template #body>
@@ -588,20 +573,8 @@ function onDragEnd() {
       </template>
       <template #footer="{ close }">
         <UButton type="button" label="Cancel" color="neutral" variant="ghost" @click="close" />
-        <UButton type="submit" :form="resetFormId" label="Use Global RTSP" :disabled="disabled" />
+        <UButton type="submit" :form="resetFormId" label="Use Recorder" :disabled="disabled" />
       </template>
     </UModal>
-
-    <template #footer>
-      <UButton
-        type="button"
-        icon="i-lucide-plus"
-        label="Add Camera"
-        color="primary"
-        size="sm"
-        :disabled="disabled || !availableSlots"
-        @click="addCamera"
-      />
-    </template>
   </UCard>
 </template>

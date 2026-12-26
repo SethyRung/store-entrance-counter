@@ -119,7 +119,7 @@ const metrics = computed(() => {
                   icon: 'i-lucide-settings',
                   color: 'neutral',
                   variant: 'outline',
-                  to: '/settings',
+                  to: '/settings?tab=gemini',
                 },
               ]"
             />

@@ -54,7 +54,7 @@ function formatCameras(count: number) {
 <template>
   <UCard>
     <template #header>
-      <h2 class="text-base font-semibold text-highlighted">Estimated Gemini usage and cost</h2>
+      <h2 class="text-base font-semibold text-highlighted">Estimated cost</h2>
     </template>
 
     <div class="space-y-2">
@@ -62,7 +62,7 @@ function formatCameras(count: number) {
         v-if="!cameras.length && !tableCameras.length && !orderCameras.length"
         class="text-sm text-muted"
       >
-        Calibrate a doorway, or set up tables or a counter, on a camera to see an estimate.
+        Set up a doorway, tables, or a counter on a camera to see an estimate.
       </p>
       <p v-else-if="!usage" class="text-sm text-muted">Enter valid settings to see an estimate.</p>
       <template v-else>

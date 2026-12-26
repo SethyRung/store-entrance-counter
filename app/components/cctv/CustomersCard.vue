@@ -117,7 +117,7 @@ function formatCount(value: number | null) {
       <UButton
         v-else
         label="Set store capacity"
-        to="/settings"
+        to="/settings?tab=store"
         color="neutral"
         variant="link"
         size="sm"

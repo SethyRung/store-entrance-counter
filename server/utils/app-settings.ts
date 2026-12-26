@@ -224,7 +224,7 @@ export async function saveAdminSettings(
       if (!globalRtsp) {
         throw createError({
           statusCode: 400,
-          statusMessage: "Set the global RTSP connection first.",
+          statusMessage: "Set up the recorder connection first.",
         });
       }
       rtspUrl = buildChannelRtspUrl(globalRtsp, cam.useGlobalChannel);

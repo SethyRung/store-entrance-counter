@@ -101,13 +101,6 @@ export function isFrameArrow(shape: FrameShape): shape is FrameArrow {
   return "fromX" in shape;
 }
 
-export function frameShapeLabel(shape: FrameShape) {
-  if (isFrameArrow(shape)) return "Arrow";
-  return { rectangle: "Box", ellipse: "Ellipse", polygon: "Polygon" }[
-    shape.shape?.type ?? "rectangle"
-  ];
-}
-
 /** `squareAspect` is the frame's width / height; pass it to force equal sides in pixels. */
 export function boxFromCorners(
   anchor: FramePoint,
