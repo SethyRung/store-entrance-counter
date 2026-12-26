@@ -50,6 +50,13 @@
       "when": 1798207862001,
       "tag": "0006_parched_exiles",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798251260211,
+      "tag": "0007_melodic_sandman",
+      "breakpoints": true
     }
   ]
 }

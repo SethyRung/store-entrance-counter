@@ -19,12 +19,14 @@ export default defineNitroPlugin((nitro) => {
   let counter = createEntranceWindowCounter({});
   let tableDiaryConfig: TableDiaryConfig = { ...DEFAULT_TABLE_DIARY_CONFIG };
   let tableReader = createTableReader({});
+  let orderCounter = createOrderCounter({});
 
   syncRuntime = (settings: RuntimeAppSettings) => {
     counter = createEntranceWindowCounter(settings);
     countingConfig = settings.counting;
     tableDiaryConfig = settings.tableDiary;
     tableReader = createTableReader(settings);
+    orderCounter = createOrderCounter(settings);
     const orderedIds = settings.cameraIds ?? Object.keys(settings.cameras);
     const nextCameras = new Map<string, CameraRuntimeEntry & { url: string }>();
 
@@ -67,6 +69,10 @@ export default defineNitroPlugin((nitro) => {
     get tableReader() {
       return tableReader;
     },
+    get orderCounter() {
+      return orderCounter;
+    },
+    saveOrderCheck,
     tableChecks: { save: saveTableCheck, list: listTableChecks },
     persistWindow: {
       create: async (row) => {

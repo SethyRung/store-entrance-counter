@@ -6,6 +6,14 @@
 
 A time interval in which the store counts people crossing into the entrance. Camera footage from just before the interval can provide context.
 
+**Order check**
+
+One reading of the counter during a counting window: how many orders finished, and how many customers they were for.
+
+**Missed walk-ins**
+
+Customers who ordered but were not counted at the entrance. They are added to the estimated number inside, not to the daily walk-in total.
+
 **Table Diary**
 
 The record of each table's state and the waiting queue over a store day.

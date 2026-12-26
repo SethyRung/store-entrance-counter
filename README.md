@@ -47,6 +47,16 @@ Repeat this for each camera that will contribute to the count.
 4. **Live Monitor** shows today's walk-ins, walk-outs, and estimated customers inside. The estimate starts from zero each store-local day, uses windows with counts in both directions, and never goes below zero. Start counting while the store is empty for the closest estimate.
 5. Click the square icon (**Stop monitoring**) to end monitoring. Clips and table checks already waiting for Gemini still finish and count. The clip being recorded when you stop is not counted.
 
+## Check walk-ins against orders
+
+Optional: let a camera that sees the counter count orders, so the app can notice customers the entrance missed.
+
+1. In **Settings → Cameras**, click **Set Up Counter** on a camera that sees where customers order. Outline the floor where they stand, not the staff side, then click **Apply Counter** and **Save Settings**.
+2. To use another camera later, set up the counter there and click **Clear** on the old one. If several cameras have a counter, they must show the same counter: their clips are sent together, so each order counts once.
+3. Orders are counted while monitoring runs, with the same clip settings as the entrance. Each clip is one more paid Gemini request.
+
+The app compares the last 30 minutes. If at least 2 more people ordered than walked in, it adds the difference to **Estimated inside**; the walk-in total doesn't change. If 10 or more people walked in but nobody ordered, **Live Monitor** shows a warning. Orders can't show who left, and a guest who orders again counts again.
+
 ## Track tables and the queue
 
 **Table Diary** shows which tables are occupied, need cleaning, or are clean, and how many people are waiting.

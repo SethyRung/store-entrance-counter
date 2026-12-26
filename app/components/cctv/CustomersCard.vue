@@ -1,9 +1,13 @@
 <script setup lang="ts">
+import type { OrderStatus } from "#shared/types/counter";
+
 const props = defineProps<{
   occupancy: number | null;
   capacity: number | null;
   walkIns: number | null;
   walkOuts: number | null;
+  /** Null when no camera counts orders. */
+  orders: OrderStatus | null;
 }>();
 
 const RING_RADIUS = 54;
@@ -33,6 +37,20 @@ const hint = computed(() => {
 const flows = computed(() => [
   { label: "Walk-ins", icon: "i-lucide-log-in", value: props.walkIns },
   { label: "Walk-outs", icon: "i-lucide-log-out", value: props.walkOuts },
+  ...(props.orders
+    ? [
+        {
+          label: "Orders",
+          icon: "i-lucide-shopping-bag",
+          value: props.orders.today?.orders ?? null,
+        },
+        {
+          label: "Ordered by",
+          icon: "i-lucide-users",
+          value: props.orders.today?.people ?? null,
+        },
+      ]
+    : []),
 ]);
 
 function formatCount(value: number | null) {
@@ -117,5 +135,10 @@ function formatCount(value: number | null) {
         </dd>
       </div>
     </dl>
+
+    <p v-if="orders?.missedWalkIns" class="text-xs text-muted">
+      Estimated inside includes {{ formatNumber(orders.missedWalkIns) }} people who ordered but were
+      missed at the door.
+    </p>
   </UCard>
 </template>

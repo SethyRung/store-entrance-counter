@@ -9,7 +9,9 @@ const canStart = computed(() => {
   return (
     current?.state === "stopped" &&
     current.countConfigured &&
-    (current.cameras.some((cam) => cam.calibrated) || current.tables.zones.length > 0)
+    (current.cameras.some((cam) => cam.calibrated) ||
+      current.tables.zones.length > 0 ||
+      current.orders.configured)
   );
 });
 </script>

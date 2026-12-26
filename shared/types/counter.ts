@@ -88,6 +88,16 @@ export interface CctvPreviewStatusEvent {
   status: CctvCameraStatus;
 }
 
+export interface OrderStatus {
+  /** A camera has a counter area drawn. */
+  configured: boolean;
+  today: { orders: number; people: number } | null;
+  /** People who ordered but were missed at the door, already in `estimatedOccupancy`. */
+  missedWalkIns: number;
+  noRecentOrders: boolean;
+  error: string | null;
+}
+
 export interface CctvStatus {
   state: CctvSessionState | null;
   camera: CctvOverallCameraStatus;
@@ -103,6 +113,7 @@ export interface CctvStatus {
   todayExits: number | null;
   estimatedOccupancy: number | null;
   countError: boolean;
+  orders: OrderStatus;
   tables: TableDiaryStatus;
 }
 

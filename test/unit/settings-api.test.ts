@@ -250,6 +250,8 @@ describe("settings API", () => {
           referenceImage,
           tableZones: [],
           tableReferenceImage: null,
+          counterArea: null,
+          counterReferenceImage: null,
         },
       },
       counting,
@@ -424,6 +426,36 @@ describe("settings API", () => {
     `);
     const { cameras } = (await (await getRequest()).json()).data;
     expect(cameras).toMatchObject([{ doorGeometry }, { doorGeometry: null, referenceImage: null }]);
+  });
+
+  it("moves the counter to another camera and keeps it when omitted", async () => {
+    const counterArea = { box: { x: 0.1, y: 0.1, width: 0.3, height: 0.3 } };
+    const counterReferenceImage = "data:image/jpeg;base64,/9j/2Q==";
+    const old = { id: "old", label: "Old" };
+    const next = { id: "next", label: "Next" };
+    await putRequest({
+      version: 0,
+      cameras: [
+        { ...old, rtspUrl: "rtsp://camera.test/1", counterArea, counterReferenceImage },
+        { ...next, rtspUrl: "rtsp://camera.test/2" },
+      ],
+    });
+    const kept = await putRequest({ version: 1, cameras: [old, next] });
+    expect((await kept.json()).data.cameras).toMatchObject([
+      { counterArea, counterReferenceImage },
+      { counterArea: null },
+    ]);
+    const moved = await putRequest({
+      version: 2,
+      cameras: [
+        { ...old, counterArea: null },
+        { ...next, counterArea, counterReferenceImage },
+      ],
+    });
+    expect((await moved.json()).data.cameras).toMatchObject([
+      { counterArea: null, counterReferenceImage: null },
+      { counterArea, counterReferenceImage },
+    ]);
   });
 
   it("keeps table zones when omitted, clears them explicitly, and allows one queue", async () => {

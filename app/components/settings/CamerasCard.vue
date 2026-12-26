@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { FormSubmitEvent } from "@nuxt/ui";
 import { z } from "zod";
+import type { FrameArea } from "#shared/types/frame-shape";
 import type { TableZone } from "#shared/types/tables";
 
 export interface CameraFormRow {
@@ -20,6 +21,8 @@ export interface CameraFormRow {
   clearReferenceImage: boolean;
   tableZones: TableZone[];
   tableReferenceImage: string | null;
+  counterArea: FrameArea | null;
+  counterReferenceImage: string | null;
 }
 
 const props = defineProps<{
@@ -30,6 +33,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   calibrate: [index: number];
   setUpTables: [index: number];
+  setUpCounter: [index: number];
 }>();
 
 const cameras = defineModel<CameraFormRow[]>({ required: true });
@@ -121,6 +125,11 @@ function clearCalibration(cam: CameraFormRow) {
 function clearTables(cam: CameraFormRow) {
   cam.tableZones = [];
   cam.tableReferenceImage = null;
+}
+
+function clearCounter(cam: CameraFormRow) {
+  cam.counterArea = null;
+  cam.counterReferenceImage = null;
 }
 
 function moveCamera(from: number, to: number) {
@@ -254,7 +263,14 @@ function onDragEnd() {
               label="Table Diary"
             />
             <UBadge
-              v-if="!cam.doorGeometry && !cam.tableZones.length"
+              v-if="cam.counterArea"
+              color="warning"
+              variant="subtle"
+              size="sm"
+              label="Orders"
+            />
+            <UBadge
+              v-if="!cam.doorGeometry && !cam.tableZones.length && !cam.counterArea"
               color="neutral"
               variant="subtle"
               size="sm"
@@ -492,6 +508,58 @@ function onDragEnd() {
               size="xs"
               :disabled="disabled"
               @click="clearTables(cam)"
+            />
+          </div>
+        </div>
+
+        <div
+          class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default bg-muted/20 p-3"
+        >
+          <div class="flex items-center gap-3">
+            <img
+              v-if="cam.counterReferenceImage"
+              :src="cam.counterReferenceImage"
+              :alt="`Counter area for ${cam.label || 'camera'}`"
+              class="h-14 w-24 shrink-0 rounded border border-default object-cover"
+            />
+            <div
+              v-else
+              class="flex h-14 w-24 shrink-0 items-center justify-center rounded border border-dashed border-default bg-default text-muted"
+            >
+              <UIcon name="i-lucide-shopping-bag" class="size-5" />
+            </div>
+
+            <div class="min-w-0 text-xs">
+              <p class="font-medium text-highlighted">Order counting</p>
+              <p class="text-muted">
+                {{
+                  cam.counterArea
+                    ? "Orders here are compared with walk-ins."
+                    : "Mark where customers order to check the entrance count."
+                }}
+              </p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <UButton
+              icon="i-lucide-shopping-bag"
+              :label="cam.counterArea ? 'Edit Counter' : 'Set Up Counter'"
+              color="primary"
+              variant="outline"
+              size="xs"
+              :disabled="disabled"
+              @click="emit('setUpCounter', index)"
+            />
+            <UButton
+              v-if="cam.counterArea"
+              icon="i-lucide-x"
+              label="Clear"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              :disabled="disabled"
+              @click="clearCounter(cam)"
             />
           </div>
         </div>

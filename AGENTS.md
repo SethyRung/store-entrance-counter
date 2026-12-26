@@ -41,6 +41,10 @@ Only `test/unit/` exists. Vitest also defines `nuxt` and `e2e` projects, but the
 
 A camera counts entrance traffic only if it has a doorway drawn (`doorGeometry`); there is no separate switch.
 
+### Order counting
+
+Cameras with a `counterArea` count finished orders (`order-monitor.ts`, `count-orders.ts`) into `order_checks`, using the entrance's clip settings and `encodeWindowClips`. `summarizeTraffic` in `daily-traffic.ts` replays the day's entrance windows and order checks to get walk-outs, occupancy, and walk-ins the entrance missed. Keep it pure: it reruns after every window, so later corrections replace earlier guesses.
+
 ### Table Diary
 
 Zones (tables and one store-wide queue) live in camera metadata as `tableZones`.
@@ -56,7 +60,7 @@ A new analysis feature implements `Monitor` (`server/utils/monitor.ts`) and gets
 
 ### Data invariants
 
-- `daily_customer_counts` holds walk-ins only and is the editable daily total. Walk-outs and occupancy are derived from `counting_windows` in `getDailyTraffic`, with occupancy floored at zero after each window.
+- `daily_customer_counts` holds walk-ins only and is the editable daily total. Walk-outs and occupancy are derived from `counting_windows` and `order_checks` in `getDailyTraffic`, with occupancy floored at zero after each window.
 - Scoring and corrections both add to the daily total through `applyWindowEntries` in `counting-windows.ts`. It is one CTE statement because the Neon HTTP driver needs a single statement for the conditional write; don't split it into separate queries.
 - Final updates apply only while a row is `scoring`, which prevents double counting. Rows left in `scoring` are marked `error` on boot.
 - "Needs review" is defined twice: in SQL (`pendingWindowReview`, `server/utils/counting-windows.ts`) and in TypeScript (`isCountingWindowReviewable`, `shared/utils/counting-window-review.ts`). Change both together.

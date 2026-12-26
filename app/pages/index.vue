@@ -69,6 +69,7 @@ watch(
               :capacity="status?.config.storeCapacity ?? null"
               :walk-ins="status?.todayEntries ?? null"
               :walk-outs="status?.todayExits ?? null"
+              :orders="status?.orders.configured ? status.orders : null"
             />
           </div>
 

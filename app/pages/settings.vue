@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { FormErrorEvent, TabsItem } from "@nuxt/ui";
 import { z } from "zod";
+import type { FrameArea } from "#shared/types/frame-shape";
 import type { TableDiaryConfig, TableZone } from "#shared/types/tables";
+import { frameAreaSchema } from "#shared/utils/frame-shape";
 import type { CameraFormRow } from "~/components/settings/CamerasCard.vue";
 
 useHead({ title: "Settings — Store Monitor", meta: [{ name: "robots", content: "noindex" }] });
@@ -47,6 +49,8 @@ const connectedCameras = computed(() =>
 const countingCameras = computed(() => connectedCameras.value.filter((cam) => cam.doorGeometry));
 const tableCameras = computed(() => connectedCameras.value.filter((cam) => cam.tableZones.length));
 
+const orderCameras = computed(() => connectedCameras.value.filter((cam) => cam.counterArea));
+
 const serverSettings = ref<AdminSettingsResponse | null>(null);
 const loading = ref(false);
 const saving = ref(false);
@@ -69,6 +73,13 @@ const tableSetupCamera = computed(() =>
 const otherTableZones = computed(() =>
   formState.cameras.flatMap((cam) => (cam === tableSetupCamera.value ? [] : cam.tableZones)),
 );
+
+const counterSetupOpen = ref(false);
+const counterSetupIndex = ref<number | null>(null);
+const counterSetupCamera = computed(() =>
+  counterSetupIndex.value === null ? null : (formState.cameras[counterSetupIndex.value] ?? null),
+);
+
 function snapshotState() {
   return JSON.stringify({
     geminiApiKey: formState.geminiApiKey.trim(),
@@ -89,6 +100,8 @@ function snapshotState() {
       clearReferenceImage: cam.clearReferenceImage,
       tableZones: cam.tableZones,
       tableReferenceImage: cam.tableReferenceImage,
+      counterArea: cam.counterArea,
+      counterReferenceImage: cam.counterReferenceImage,
     })),
   });
 }
@@ -116,6 +129,8 @@ function applyResponse(data: AdminSettingsResponse) {
     clearReferenceImage: false,
     tableZones: cam.tableZones,
     tableReferenceImage: cam.tableReferenceImage,
+    counterArea: cam.counterArea,
+    counterReferenceImage: cam.counterReferenceImage,
   }));
   saveError.value = "";
   isConflict.value = false;
@@ -150,6 +165,8 @@ const formSchema = computed(() =>
             clearReferenceImage: z.boolean(),
             tableZones: tableZonesSchema,
             tableReferenceImage: referenceImageSchema,
+            counterArea: frameAreaSchema.nullable(),
+            counterReferenceImage: referenceImageSchema,
           }),
         )
         .max(MAX_CAMERAS),
@@ -230,6 +247,15 @@ function handleTablesApplied(payload: { tableZones: TableZone[]; tableReferenceI
   if (tableSetupCamera.value) Object.assign(tableSetupCamera.value, payload);
 }
 
+function openCounterSetup(index: number) {
+  counterSetupIndex.value = index;
+  counterSetupOpen.value = true;
+}
+
+function handleCounterApplied(payload: { counterArea: FrameArea; counterReferenceImage: string }) {
+  if (counterSetupCamera.value) Object.assign(counterSetupCamera.value, payload);
+}
+
 async function saveSettings() {
   if (!serverSettings.value || !serverSettings.value.encryptionReady || saving.value) return;
   saving.value = true;
@@ -257,6 +283,8 @@ async function saveSettings() {
         doorGeometry: cam.doorGeometry,
         tableZones: cam.tableZones,
         tableReferenceImage: cam.tableReferenceImage,
+        counterArea: cam.counterArea,
+        counterReferenceImage: cam.counterReferenceImage,
         ...(cam.clearReferenceImage
           ? { clearReferenceImage: true }
           : cam.referenceImage
@@ -451,6 +479,7 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm("Leave with unsaved sett
                   :disabled="saving"
                   @calibrate="openCalibration"
                   @set-up-tables="openTableSetup"
+                  @set-up-counter="openCounterSetup"
                 />
               </template>
 
@@ -472,6 +501,7 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm("Leave with unsaved sett
                   :table-diary="formState.tableDiary"
                   :cameras="countingCameras"
                   :table-cameras="tableCameras"
+                  :order-cameras="orderCameras"
                   class="mt-6"
                 />
               </template>
@@ -497,6 +527,16 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm("Leave with unsaved sett
             :initial-reference-image="tableSetupCamera?.tableReferenceImage ?? null"
             :other-zones="otherTableZones"
             @apply="handleTablesApplied"
+          />
+
+          <SettingsCounterAreaModal
+            v-model:open="counterSetupOpen"
+            :camera-id="counterSetupCamera?.id ?? ''"
+            :camera-label="counterSetupCamera?.label ?? ''"
+            :persisted="Boolean(counterSetupCamera?.persisted)"
+            :initial-area="counterSetupCamera?.counterArea ?? null"
+            :initial-reference-image="counterSetupCamera?.counterReferenceImage ?? null"
+            @apply="handleCounterApplied"
           />
         </template>
       </div>

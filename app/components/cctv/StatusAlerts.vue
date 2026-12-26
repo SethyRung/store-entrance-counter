@@ -6,7 +6,7 @@ const props = defineProps<{
 }>();
 
 const setupAlert = computed(() => {
-  const { countConfigured, cameras, tables } = props.status;
+  const { countConfigured, cameras, tables, orders } = props.status;
   if (!countConfigured) {
     return {
       icon: "i-lucide-key-round",
@@ -14,11 +14,12 @@ const setupAlert = computed(() => {
       description: "Save a Gemini API key in Settings before starting.",
     };
   }
-  if (!cameras.some((cam) => cam.calibrated) && !tables.zones.length) {
+  if (!cameras.some((cam) => cam.calibrated) && !tables.zones.length && !orders.configured) {
     return {
       icon: "i-lucide-camera-off",
       title: "Nothing to monitor",
-      description: "Calibrate a doorway or set up tables on at least one camera in Settings.",
+      description:
+        "Calibrate a doorway, or set up tables or a counter, on at least one camera in Settings.",
     };
   }
   return null;
@@ -83,4 +84,23 @@ const reviewReason = computed(() => {
     title="Window scoring failed"
     :description="status.latestWindow?.errorMessage ?? 'The last clip could not be counted.'"
   />
+
+  <template v-if="status.state === 'running' && status.orders.configured">
+    <UAlert
+      v-if="status.orders.error"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-triangle-alert"
+      title="Orders could not be counted"
+      :description="status.orders.error"
+    />
+    <UAlert
+      v-else-if="status.orders.noRecentOrders"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-triangle-alert"
+      title="Many walk-ins but no orders"
+      description="Nobody ordered in the last 30 minutes. The entrance may be counting staff or people passing by, or the counter camera may be blocked."
+    />
+  </template>
 </template>

@@ -1,7 +1,8 @@
 import { db } from "hub:db";
-import { and, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
-import { countingWindows, dailyCustomerCounts } from "#server/db/schema";
+import { countingWindows, dailyCustomerCounts, orderChecks } from "#server/db/schema";
+import { summarizeTraffic, type DailyTraffic } from "#server/utils/daily-traffic";
 import type { ScoredWindowPatch } from "#server/utils/entrance-monitor";
 import type { CountingWindowCorrection } from "#shared/types/counter";
 import { REVIEWABLE_WINDOW_STATUSES } from "#shared/utils/counting-window-review";
@@ -21,38 +22,45 @@ export const pendingWindowReview = and(
   ),
 );
 
-export async function getDailyTraffic(storeDate: string) {
-  const entries = sql`coalesce(${countingWindows.entryCount}, (${countingWindows.correction}->>'entries')::integer)`;
-  const exits = sql`coalesce(${countingWindows.exitCount}, (${countingWindows.correction}->>'exits')::integer)`;
-  const delta = sql`${entries} - ${exits}`;
-  const balances = db.$with("daily_balances").as(
+export async function getDailyTraffic(storeDate: string): Promise<DailyTraffic> {
+  const [windows, orders] = await Promise.all([
     db
       .select({
-        exits: exits.as("exits"),
-        delta: delta.as("delta"),
-        balance: sql`sum(${delta}) over (
-          order by ${countingWindows.windowStart}, ${countingWindows.id}
-          rows between unbounded preceding and current row
-        )`.as("balance"),
+        start: countingWindows.windowStart,
+        end: countingWindows.windowEnd,
+        status: countingWindows.status,
+        entries: countingWindows.entryCount,
+        exits: countingWindows.exitCount,
+        correction: countingWindows.correction,
       })
       .from(countingWindows)
-      .where(eq(countingWindows.storeDate, storeDate)),
+      .where(eq(countingWindows.storeDate, storeDate))
+      .orderBy(asc(countingWindows.windowStart), asc(countingWindows.id)),
+    db
+      .select({
+        start: orderChecks.windowStart,
+        end: orderChecks.windowEnd,
+        orders: orderChecks.orders,
+        people: orderChecks.people,
+      })
+      .from(orderChecks)
+      .where(eq(orderChecks.storeDate, storeDate))
+      .orderBy(asc(orderChecks.windowStart), asc(orderChecks.id)),
+  ]);
+  return summarizeTraffic(
+    windows.map(({ start, end, status, entries, exits, correction }) => ({
+      startMs: start.getTime(),
+      endMs: end.getTime(),
+      entries: entries ?? correction?.entries ?? null,
+      exits: exits ?? correction?.exits ?? null,
+      pending: status === "scoring",
+    })),
+    orders.map(({ start, end, ...count }) => ({
+      startMs: start.getTime(),
+      endMs: end.getTime(),
+      ...count,
+    })),
   );
-  const [traffic] = await db
-    .with(balances)
-    .select({
-      exits: sql`sum(${balances.exits})`.mapWith(Number),
-      // Subtracting the lowest deficit floors occupancy at zero after each window.
-      estimatedOccupancy: sql`sum(${balances.delta}) - least(0, min(${balances.balance}))`.mapWith(
-        Number,
-      ),
-    })
-    .from(balances);
-
-  return {
-    exits: traffic?.exits ?? null,
-    estimatedOccupancy: traffic?.estimatedOccupancy ?? null,
-  };
 }
 
 async function applyWindowEntries(

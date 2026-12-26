@@ -81,3 +81,19 @@ export const tableChecks = pgTable(
   },
   (table) => [index("table_checks_store_date_checked_at_idx").on(table.storeDate, table.checkedAt)],
 );
+
+/** Orders seen at the counter, one row per checked clip. */
+export const orderChecks = pgTable(
+  "order_checks",
+  {
+    id: text("id").primaryKey(),
+    storeDate: date("store_date", { mode: "string" }).notNull(),
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+    windowEnd: timestamp("window_end", { withTimezone: true }).notNull(),
+    orders: integer("orders").notNull(),
+    people: integer("people").notNull(),
+  },
+  (table) => [
+    index("order_checks_store_date_window_start_idx").on(table.storeDate, table.windowStart),
+  ],
+);

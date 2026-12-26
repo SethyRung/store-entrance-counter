@@ -6,6 +6,7 @@ import type {
   EntranceWindowDecisionResult,
 } from "#server/utils/count-entrance-window";
 import { formatStoreDate } from "#server/utils/customer-entry-date";
+import type { DailyTraffic } from "#server/utils/daily-traffic";
 import type {
   CameraRuntimeEntry,
   CapturedCameraFrames,
@@ -26,11 +27,6 @@ export type ScoredWindowPatch = CountingWindowPatch & {
   completedAt: string;
   entryCount: number | null;
 };
-
-export interface DailyTraffic {
-  exits: number | null;
-  estimatedOccupancy: number | null;
-}
 
 export interface WindowPersistence {
   create: (row: CountingWindowRecord) => Promise<void>;
@@ -139,6 +135,10 @@ export class EntranceMonitor implements Monitor<CountingConfigSummary, EntranceA
     };
   }
 
+  get traffic() {
+    return this.#todayTraffic;
+  }
+
   clearError() {
     this.#countError = false;
   }
@@ -157,7 +157,10 @@ export class EntranceMonitor implements Monitor<CountingConfigSummary, EntranceA
     record.errorMessage = DISCARD_MESSAGES[reason];
     record.completedAt = record.createdAt;
     this.#setLatestWindow(record);
-    void this.options.persistWindow?.create(record).catch(() => {});
+    void this.options.persistWindow
+      ?.create(record)
+      .then(() => this.refreshDailyTraffic(record.storeDate))
+      .catch(() => {});
     this.options.onChange();
   }
 
@@ -234,8 +237,11 @@ export class EntranceMonitor implements Monitor<CountingConfigSummary, EntranceA
       errorMessage: error instanceof Error ? error.message : "Window scoring failed.",
       completedAt: new Date().toISOString(),
     };
+    const record = this.#recordFor(window);
     await this.options.persistWindow?.update(window.id, patch).catch(() => {});
-    this.#settle(window, { ...this.#recordFor(window), ...patch }, true);
+    // Orders wait for this window before they are compared.
+    void this.refreshDailyTraffic(record.storeDate);
+    this.#settle(window, { ...record, ...patch }, true);
   }
 
   async cancel(window: EntranceWindow) {
@@ -244,6 +250,7 @@ export class EntranceMonitor implements Monitor<CountingConfigSummary, EntranceA
       errorMessage: "Counting stopped before scoring completed.",
       completedAt: new Date().toISOString(),
     });
+    void this.refreshDailyTraffic(this.#recordFor(window).storeDate);
   }
 
   notifyDailyEntryUpdated(date: string, entries: number) {

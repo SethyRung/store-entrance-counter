@@ -8,14 +8,19 @@ const props = defineProps<{
   tableDiary: TableDiaryConfig;
   cameras: readonly Pick<CameraCountingMetadata, "referenceImage">[];
   tableCameras: readonly Pick<CameraCountingMetadata, "tableZones" | "tableReferenceImage">[];
+  orderCameras: readonly Pick<CameraCountingMetadata, "counterReferenceImage">[];
 }>();
 
 const usage = computed(() => {
   const entrance = estimateCountingTokens(props.counting, props.cameras);
   const tables = estimateTableTokens(props.tableDiary, props.tableCameras);
-  if (!entrance || !tables) return null;
+  const orders = estimateCountingTokens(
+    props.counting,
+    props.orderCameras.map((cam) => ({ referenceImage: cam.counterReferenceImage })),
+  );
+  if (!entrance || !tables || !orders) return null;
 
-  const { cameras, tableCameras } = props;
+  const { cameras, tableCameras, orderCameras } = props;
   const rows = [];
   if (cameras.length) {
     rows.push({
@@ -31,7 +36,14 @@ const usage = computed(() => {
       tokens: tables.perHour,
     });
   }
-  return { rows, total: entrance.perHour + tables.perHour };
+  if (orderCameras.length) {
+    rows.push({
+      label: "Order counting",
+      detail: `≈${formatCompact(orders.perWindow)} tokens per window · ${formatCameras(orderCameras.length)}`,
+      tokens: orders.perHour,
+    });
+  }
+  return { rows, total: entrance.perHour + tables.perHour + orders.perHour };
 });
 
 function formatCameras(count: number) {
@@ -46,8 +58,11 @@ function formatCameras(count: number) {
     </template>
 
     <div class="space-y-2">
-      <p v-if="!cameras.length && !tableCameras.length" class="text-sm text-muted">
-        Calibrate a doorway or set up tables on a camera to see an estimate.
+      <p
+        v-if="!cameras.length && !tableCameras.length && !orderCameras.length"
+        class="text-sm text-muted"
+      >
+        Calibrate a doorway, or set up tables or a counter, on a camera to see an estimate.
       </p>
       <p v-else-if="!usage" class="text-sm text-muted">Enter valid settings to see an estimate.</p>
       <template v-else>
@@ -84,8 +99,8 @@ function formatCameras(count: number) {
           >
         </p>
         <p class="text-xs text-muted">
-          Includes prompts and reference images. Entrance counting assumes static sampling at 1 FPS
-          with overlap; Auto and Agentic usage may vary.
+          Includes prompts and reference images. Entrance and order counting assume static sampling
+          at 1 FPS with overlap; Auto and Agentic usage may vary.
         </p>
       </template>
     </div>

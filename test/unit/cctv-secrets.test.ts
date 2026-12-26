@@ -45,6 +45,8 @@ it("stores camera URLs and the Gemini key outside the readable settings alongsid
       referenceImage: "data:image/jpeg;base64,/9j/2Q==",
       tableZones: [],
       tableReferenceImage: null,
+      counterArea: null,
+      counterReferenceImage: null,
     },
   };
   const input = settingsInput.parse({

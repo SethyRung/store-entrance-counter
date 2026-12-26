@@ -68,7 +68,13 @@ function createMemoryPersistence(initialToday = 0) {
       return { dailyTotal };
     }),
     getDailyTotal: vi.fn(async () => dailyTotal),
-    getDailyTraffic: vi.fn(async () => ({ exits, estimatedOccupancy: Math.max(0, occupancy) })),
+    getDailyTraffic: vi.fn(async () => ({
+      exits,
+      estimatedOccupancy: Math.max(0, occupancy),
+      orders: { orders: 0, people: 0 },
+      missedWalkIns: 0,
+      noRecentOrders: false,
+    })),
   };
 
   return { persistence, created, updated };

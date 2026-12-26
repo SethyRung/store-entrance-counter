@@ -1,3 +1,4 @@
+import type { FrameArea } from "#shared/types/frame-shape";
 import { z } from "zod";
 import type { CameraViewSide, CountingConfigSummary, DoorwayGeometry } from "#shared/types/counter";
 import type { TableDiaryConfig, TableZone } from "#shared/types/tables";
@@ -119,6 +120,8 @@ export interface CameraCountingMetadata {
   referenceImage: string | null;
   tableZones: TableZone[];
   tableReferenceImage: string | null;
+  counterArea: FrameArea | null;
+  counterReferenceImage: string | null;
 }
 
 export const storedCameraMetadataSchema = z
@@ -131,6 +134,8 @@ export const storedCameraMetadataSchema = z
     referenceImage: referenceImageSchema,
     tableZones: tableZonesSchema.optional(),
     tableReferenceImage: referenceImageSchema,
+    counterArea: frameAreaSchema.nullable().optional(),
+    counterReferenceImage: referenceImageSchema,
   })
   .transform(({ enabledForCounting, ...metadata }) =>
     // Keeping the doorway would make a camera that was switched off start counting.
@@ -147,6 +152,8 @@ export function defaultCameraMetadata(): CameraCountingMetadata {
     referenceImage: null,
     tableZones: [],
     tableReferenceImage: null,
+    counterArea: null,
+    counterReferenceImage: null,
   };
 }
 
@@ -162,6 +169,8 @@ export function normalizeCameraMetadata(
     referenceImage: input.referenceImage ?? null,
     tableZones: input.tableZones ?? [],
     tableReferenceImage: input.tableReferenceImage ?? null,
+    counterArea: input.counterArea ?? null,
+    counterReferenceImage: input.counterReferenceImage ?? null,
   };
 }
 
@@ -177,6 +186,8 @@ export interface AdminSettingsCamera {
   referenceImage: string | null;
   tableZones: TableZone[];
   tableReferenceImage: string | null;
+  counterArea: FrameArea | null;
+  counterReferenceImage: string | null;
 }
 
 export interface AdminSettingsResponse {
@@ -203,6 +214,8 @@ export const settingsCameraInputSchema = z.strictObject({
   clearReferenceImage: z.boolean().optional(),
   tableZones: tableZonesSchema.optional(),
   tableReferenceImage: referenceImageSchema,
+  counterArea: frameAreaSchema.nullable().optional(),
+  counterReferenceImage: referenceImageSchema,
 });
 
 export const settingsUpdateSchema = z

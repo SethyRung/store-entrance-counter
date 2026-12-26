@@ -15,9 +15,12 @@ import type { cctvSession } from "#server/db/schema";
 import type { CameraBufferConfig, CctvFrame } from "#server/utils/cctv-camera";
 import { encodeAnnotatedClip } from "#server/utils/clip-encoder";
 import type { EntranceWindowCounter } from "#server/utils/count-entrance-window";
+import type { OrderCounter } from "#server/utils/count-orders";
+import type { OrderCheck } from "#server/utils/daily-traffic";
 import { EntranceMonitor, type WindowPersistence } from "#server/utils/entrance-monitor";
 import type { CameraRuntimeEntry } from "#server/utils/monitor";
 import { MonitorRunner } from "#server/utils/monitor-runner";
+import { OrderMonitor } from "#server/utils/order-monitor";
 import type { TableReader } from "#server/utils/read-tables";
 import { TableMonitor, type TableCheckPersistence } from "#server/utils/table-monitor";
 
@@ -57,6 +60,8 @@ type WorkerOptions = {
   tableDiaryConfig?: () => TableDiaryConfig;
   tableReader?: TableReader;
   tableChecks?: TableCheckPersistence;
+  orderCounter?: OrderCounter;
+  saveOrderCheck?: (storeDate: string, check: OrderCheck) => Promise<void>;
   load: () => Promise<CountingSession>;
   save: (session: CountingSession) => Promise<void>;
   maxConcurrentScoring?: number;
@@ -71,6 +76,7 @@ export class CctvWorker {
   #entrance: EntranceMonitor;
   #entranceRunner: MonitorRunner;
   #tables: TableMonitor;
+  #orders: OrderMonitor;
   /** Add a runner here to analyze the same cameras for another feature. */
   #runners: MonitorRunner[];
   #commands = Promise.resolve();
@@ -102,8 +108,18 @@ export class CctvWorker {
       persistence: options.tableChecks,
       onChange,
     });
+    this.#orders = new OrderMonitor({
+      cameras: options.cameras,
+      config: () => this.#getConfig(),
+      counter: () => this.options.orderCounter ?? {},
+      encodeClip: options.encodeClip ?? encodeAnnotatedClip,
+      save: options.saveOrderCheck,
+      onSaved: (storeDate) => void this.#entrance.refreshDailyTraffic(storeDate),
+      onChange,
+    });
     this.#runners = [
       this.#entranceRunner,
+      new MonitorRunner(this.#orders, { maxConcurrent: 1, maxPending: 5, onQueueChange: onChange }),
       // One at a time: the timeline needs checks in order.
       new MonitorRunner(this.#tables, { maxConcurrent: 1, maxPending: 1, onQueueChange: onChange }),
     ];
@@ -137,6 +153,7 @@ export class CctvWorker {
   #abortRun() {
     for (const runner of this.#runners) runner.abort();
     this.#entrance.clearRun();
+    this.#orders.clearError();
     this.#tables.clearError();
   }
 
@@ -166,6 +183,7 @@ export class CctvWorker {
   }
 
   status(): CctvStatus {
+    const traffic = this.#entrance.traffic;
     return {
       state: this.#session?.state ?? null,
       camera: this.#overallCameraStatus(this.#runners.flatMap(({ monitor }) => monitor.cameras())),
@@ -180,6 +198,13 @@ export class CctvWorker {
       config: this.#getConfig(),
       queue: this.#entranceRunner.queueStatus,
       ...this.#entrance.status(),
+      orders: {
+        configured: this.#orders.cameras().length > 0,
+        today: traffic?.orders ?? null,
+        missedWalkIns: traffic?.missedWalkIns ?? 0,
+        noRecentOrders: traffic?.noRecentOrders ?? false,
+        error: this.#orders.error,
+      },
       tables: this.#tables.status(),
     };
   }
@@ -219,6 +244,7 @@ export class CctvWorker {
       if (state === "running") {
         this.#startRunners();
         this.#entrance.clearError();
+        this.#orders.clearError();
         this.#tables.clearError();
         void this.#entrance.refreshToday();
       } else {
@@ -413,6 +439,7 @@ export class CctvWorker {
         }
       }
       this.#entrance.clearError();
+      this.#orders.clearError();
       this.#tables.clearError();
       this.#tick();
       await Promise.all([this.#entrance.refreshToday(), this.#tables.restore()]);

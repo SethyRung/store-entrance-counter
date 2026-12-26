@@ -137,6 +137,8 @@ function formatAdminSettings(
         referenceImage: meta.referenceImage,
         tableZones: meta.tableZones,
         tableReferenceImage: meta.tableReferenceImage,
+        counterArea: meta.counterArea,
+        counterReferenceImage: meta.counterReferenceImage,
       };
     }),
     version: row.version,
@@ -259,6 +261,8 @@ export async function saveAdminSettings(
           ? cam.doorGeometry
           : (prevMeta?.doorGeometry ?? null);
 
+    const counterArea =
+      cam.counterArea === undefined ? (prevMeta?.counterArea ?? null) : cam.counterArea;
     const tableZones = cam.tableZones ?? prevMeta?.tableZones ?? [];
 
     cameraMetadata[id] = {
@@ -269,6 +273,10 @@ export async function saveAdminSettings(
       tableZones,
       tableReferenceImage: tableZones.length
         ? (cam.tableReferenceImage ?? prevMeta?.tableReferenceImage ?? null)
+        : null,
+      counterArea,
+      counterReferenceImage: counterArea
+        ? (cam.counterReferenceImage ?? prevMeta?.counterReferenceImage ?? null)
         : null,
     };
   }
