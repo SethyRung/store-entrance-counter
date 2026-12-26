@@ -23,18 +23,23 @@ const lastCheck = computed(() => {
     ? `Checked ${seconds}s ago`
     : `Checked ${formatDurationMs(seconds * 1000)} ago`;
 });
-const rows = computed(() =>
+const sortedZones = computed(() =>
   // The queue goes last, after the tables.
-  props.zones
-    .toSorted((a, b) => Number(a.kind === "queue") - Number(b.kind === "queue"))
-    .map((zone) => ({
-      zone,
-      tone: tableZoneTone(zone),
-      text: tableZoneText(zone),
-      age: tableZoneAge(zone, now.value.getTime()),
-    })),
+  props.zones.toSorted(
+    (a, b) =>
+      Number(a.kind === "queue") - Number(b.kind === "queue") ||
+      a.name.localeCompare(b.name, "en", { numeric: true }),
+  ),
 );
-const alert = computed(() => tableAlert(props.zones));
+const rows = computed(() =>
+  sortedZones.value.map((zone) => ({
+    zone,
+    tone: tableZoneTone(zone),
+    text: tableZoneText(zone),
+    age: tableZoneAge(zone, now.value.getTime()),
+  })),
+);
+const alert = computed(() => tableAlert(sortedZones.value));
 
 const DOT_CLASSES: Record<TableTone, string> = {
   dirty: "bg-orange-400",
