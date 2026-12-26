@@ -68,7 +68,7 @@ const latestWindow = computed(() => props.status?.latestWindow ?? null);
       >
         <UIcon name="i-lucide-users" class="size-3.5 text-primary" />
         <span class="text-muted">Last window:</span>
-        <span class="font-semibold tabular-nums text-highlighted">
+        <span class="font-semibold text-highlighted tabular-nums">
           {{ formatWindowTraffic(latestWindow) }}
         </span>
       </div>

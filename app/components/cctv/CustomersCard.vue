@@ -104,10 +104,10 @@ function formatCount(value: number | null) {
         </svg>
         <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
           <span class="text-xs text-muted">Estimated inside</span>
-          <span class="text-4xl font-semibold tracking-tight tabular-nums text-highlighted">
+          <span class="text-4xl font-semibold tracking-tight text-highlighted tabular-nums">
             {{ formatCount(occupancy) }}
           </span>
-          <span v-if="capacity !== null" class="text-xs tabular-nums text-muted">
+          <span v-if="capacity !== null" class="text-xs text-muted tabular-nums">
             of {{ formatNumber(capacity) }}
           </span>
         </div>
@@ -130,7 +130,7 @@ function formatCount(value: number | null) {
           <UIcon :name="flow.icon" class="size-3.5 shrink-0" />
           {{ flow.label }}
         </dt>
-        <dd class="mt-1 text-2xl font-semibold tabular-nums text-highlighted">
+        <dd class="mt-1 text-2xl font-semibold text-highlighted tabular-nums">
           {{ formatCount(flow.value) }}
         </dd>
       </div>

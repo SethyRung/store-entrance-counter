@@ -263,7 +263,7 @@ onBeforeUnmount(() => {
       </template>
     </UEmpty>
 
-    <div v-else class="grid gap-3 grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+    <div v-else class="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
       <button
         v-for="cam in cameras"
         :key="cam.id"

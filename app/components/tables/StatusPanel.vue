@@ -60,7 +60,7 @@ const TEXT_CLASSES: Record<TableTone, string> = {
 <template>
   <UCard>
     <ClientOnly>
-      <p class="text-5xl font-semibold tracking-tight tabular-nums text-highlighted">{{ clock }}</p>
+      <p class="text-5xl font-semibold tracking-tight text-highlighted tabular-nums">{{ clock }}</p>
       <p class="mt-1 text-xs text-muted">{{ lastCheck }}</p>
       <template #fallback>
         <div class="h-17" />

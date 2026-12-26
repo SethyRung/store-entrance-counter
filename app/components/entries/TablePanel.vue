@@ -89,7 +89,7 @@ function shareWidth(entries: number): string {
               :style="{ width: shareWidth(row.original.entries) }"
             />
           </div>
-          <span class="min-w-12 font-semibold tabular-nums text-highlighted">
+          <span class="min-w-12 font-semibold text-highlighted tabular-nums">
             {{ formatNumber(row.original.entries) }}
           </span>
         </div>

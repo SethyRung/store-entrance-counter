@@ -16,8 +16,8 @@ defineProps<{
   <UCard :ui="{ body: 'p-4 sm:p-5' }">
     <div class="flex items-start justify-between gap-3">
       <div class="min-w-0 space-y-1">
-        <p class="text-xs font-medium uppercase tracking-wider text-muted">{{ label }}</p>
-        <p class="text-2xl font-semibold tracking-tight tabular-nums text-highlighted sm:text-3xl">
+        <p class="text-xs font-medium tracking-wider text-muted uppercase">{{ label }}</p>
+        <p class="text-2xl font-semibold tracking-tight text-highlighted tabular-nums sm:text-3xl">
           {{ value }}
         </p>
       </div>

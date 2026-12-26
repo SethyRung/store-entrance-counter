@@ -76,7 +76,7 @@ function formatCameras(count: number) {
               <span class="text-highlighted">{{ row.label }}</span>
               <span class="block text-xs text-muted">{{ row.detail }}</span>
             </dt>
-            <dd class="tabular-nums text-muted">
+            <dd class="text-muted tabular-nums">
               ≈{{ formatCompact(row.tokens) }} tokens · ≈{{
                 formatEstimatedCountingCost(row.tokens)
               }}
@@ -84,7 +84,7 @@ function formatCameras(count: number) {
           </div>
           <div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 py-2.5">
             <dt class="font-semibold text-highlighted">Total per hour of monitoring</dt>
-            <dd class="font-semibold tabular-nums text-highlighted">
+            <dd class="font-semibold text-highlighted tabular-nums">
               ≈{{ formatCompact(usage.total) }} tokens · ≈{{
                 formatEstimatedCountingCost(usage.total)
               }}

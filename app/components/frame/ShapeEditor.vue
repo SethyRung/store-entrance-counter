@@ -627,7 +627,7 @@ useResizeObserver(canvasRef, drawCanvas);
       >
         <div class="flex items-center justify-between gap-2 border-b border-default px-3 py-2.5">
           <h3 class="text-sm font-medium text-highlighted">{{ layersLabel }}</h3>
-          <span class="text-xs tabular-nums text-muted">
+          <span class="text-xs text-muted tabular-nums">
             {{ drawnCount }} of {{ layers.length }} drawn
           </span>
         </div>

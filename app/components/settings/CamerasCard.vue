@@ -296,7 +296,7 @@ function onDragEnd() {
           v-for="(cam, index) in cameras"
           :key="cam.key"
           :draggable="canSort"
-          class="flex items-center rounded-lg ring-inset transition-colors"
+          class="flex items-center rounded-lg transition-colors ring-inset"
           :class="[
             cam === shown ? 'lg:bg-elevated' : 'hover:bg-elevated/50',
             dragIndex !== null && dropIndex === index && dragIndex !== index

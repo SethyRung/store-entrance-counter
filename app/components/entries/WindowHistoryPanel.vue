@@ -120,7 +120,7 @@ function formatWalkOuts(window: CountingWindowRecord) {
     >
       <template #windowStart-cell="{ row }">
         <div>
-          <p class="font-medium tabular-nums text-highlighted">
+          <p class="font-medium text-highlighted tabular-nums">
             {{ formatClockTime(row.original.windowStart) }} –
             {{ formatClockTime(row.original.windowEnd) }}
           </p>
@@ -176,7 +176,7 @@ function formatWalkOuts(window: CountingWindowRecord) {
         <div class="flex items-center justify-end gap-1.5">
           <span
             v-if="row.original.correction && row.original.entryCount === null"
-            class="font-semibold tabular-nums text-highlighted"
+            class="font-semibold text-highlighted tabular-nums"
           >
             {{ formatNumber(row.original.correction.entries) }}
           </span>
@@ -191,7 +191,7 @@ function formatWalkOuts(window: CountingWindowRecord) {
               :label="`>${MAX_ENTRANCE_WINDOW_COUNT}`"
             />
           </UTooltip>
-          <span v-else class="font-semibold tabular-nums text-highlighted">
+          <span v-else class="font-semibold text-highlighted tabular-nums">
             {{
               row.original.entryCount === null ? "—" : `+${formatNumber(row.original.entryCount)}`
             }}
@@ -207,7 +207,7 @@ function formatWalkOuts(window: CountingWindowRecord) {
           size="sm"
           :label="`>${MAX_ENTRANCE_WINDOW_COUNT}`"
         />
-        <span v-else class="font-semibold tabular-nums text-highlighted">
+        <span v-else class="font-semibold text-highlighted tabular-nums">
           {{ formatWalkOuts(row.original) }}
         </span>
       </template>
