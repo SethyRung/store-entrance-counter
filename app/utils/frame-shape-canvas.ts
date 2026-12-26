@@ -18,7 +18,15 @@ function drawArea(
 ) {
   ctx.beginPath();
   if (shape.type === "ellipse") {
-    ctx.ellipse(shape.cx, shape.cy, shape.rx, shape.ry, 0, 0, Math.PI * 2);
+    ctx.ellipse(
+      shape.cx,
+      shape.cy,
+      shape.rx,
+      shape.ry,
+      (shape.angle * Math.PI) / 180,
+      0,
+      Math.PI * 2,
+    );
   } else if (shape.type === "polygon") {
     for (const [x, y] of shape.points) ctx.lineTo(x, y);
     ctx.closePath();

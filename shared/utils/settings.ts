@@ -5,8 +5,8 @@ import {
   frameAreaFields,
   frameArrowSchema,
   frameAreaSchema,
-  matchesPolygonBounds,
-  polygonBoundsError,
+  matchesShapeBounds,
+  shapeBoundsError,
 } from "#shared/utils/frame-shape";
 import { rtspChannelSchema, rtspConnectionSchema } from "#shared/utils/rtsp-url";
 import { tableDiaryConfigSchema, tableZonesSchema } from "#shared/utils/tables";
@@ -75,7 +75,7 @@ export const doorwayGeometrySchema = z
     arrow: frameArrowSchema.optional(),
     inArea: frameAreaSchema.optional(),
   })
-  .refine(matchesPolygonBounds, polygonBoundsError)
+  .refine(matchesShapeBounds, shapeBoundsError)
   .refine(({ arrow, inArea }) => Boolean(arrow) !== Boolean(inArea), {
     message: "Mark IN with either an arrow or an area.",
     path: ["arrow"],

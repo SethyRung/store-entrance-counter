@@ -1,6 +1,7 @@
 import type {
   FrameArea,
   FrameArrow,
+  FrameAxes,
   FrameBox,
   FramePoint,
   FrameShape,
@@ -11,6 +12,10 @@ import {
   MAX_POLYGON_POINTS,
   MIN_POLYGON_POINTS,
   clipBoxToFrame,
+  frameAreaAxes,
+  frameAreaPoint,
+  frameAxesBounds,
+  frameBoxCenter,
   framePointsBounds,
 } from "#shared/utils/frame-shape";
 
@@ -39,16 +44,24 @@ export type FrameDrawing = Readonly<Record<string, FrameShape | null>>;
 type Side = -1 | 0 | 1;
 
 export type FrameEditTarget = { layer: string } & (
-  | { part: "body" | "from" | "to" }
+  | { part: "body" | "from" | "to" | "rotate" }
   | { part: "resize"; x: Side; y: Side }
   | { part: "vertex" | "midpoint"; index: number }
 );
+
+/** A frame's size, normally the CSS pixels it is displayed at. */
+export interface FrameSize {
+  width: number;
+  height: number;
+}
 
 export interface FrameHandle extends FramePoint {
   target: FrameEditTarget;
 }
 
 export const MIN_FRAME_SHAPE_SIZE = 0.03;
+const ROTATE_HANDLE_DISTANCE = 28;
+const ROTATE_SNAP = Math.PI / 12;
 
 const RESIZE_SIDES: readonly [Side, Side][] = [
   [-1, -1],
@@ -144,11 +157,36 @@ export function createArrow(from: FramePoint, to: FramePoint): FrameArrow | null
   return { fromX: from.x, fromY: from.y, toX: to.x, toY: to.y };
 }
 
-function areaHandles(layer: string, { box, shape }: FrameArea): FrameHandle[] {
+function isInsideStage({ x, y }: FramePoint) {
+  return x >= MIN_EDGE && x <= MAX_EDGE && y >= MIN_EDGE && y <= MAX_EDGE;
+}
+
+/** Sits above the shape, or below it when there is no room. */
+function rotateHandle(layer: string, area: FrameArea, frame: FrameSize): FrameHandle {
+  const center = frameBoxCenter(area.box);
+  const [above, below] = [-1, 1].map((side) => {
+    const anchor = frameAreaPoint(area, 0, side);
+    const dx = (anchor.x - center.x) * frame.width;
+    const dy = (anchor.y - center.y) * frame.height;
+    const scale = ROTATE_HANDLE_DISTANCE / Math.hypot(dx, dy);
+    return {
+      x: anchor.x + (dx * scale) / frame.width,
+      y: anchor.y + (dy * scale) / frame.height,
+    };
+  }) as [FramePoint, FramePoint];
+  const place = isInsideStage(above) || !isInsideStage(below) ? above : below;
+  return {
+    x: clamp(place.x, MIN_EDGE, MAX_EDGE),
+    y: clamp(place.y, MIN_EDGE, MAX_EDGE),
+    target: { layer, part: "rotate" },
+  };
+}
+
+function areaHandles(layer: string, area: FrameArea): FrameHandle[] {
+  const { shape } = area;
   if (shape?.type !== "polygon") {
     return RESIZE_SIDES.map(([x, y]) => ({
-      x: box.x + (box.width * (x + 1)) / 2,
-      y: box.y + (box.height * (y + 1)) / 2,
+      ...frameAreaPoint(area, x, y),
       target: { layer, part: "resize", x, y },
     }));
   }
@@ -170,10 +208,12 @@ function areaHandles(layer: string, { box, shape }: FrameArea): FrameHandle[] {
   return handles;
 }
 
-export function frameShapeHandles(drawing: FrameDrawing): FrameHandle[] {
+export function frameShapeHandles(drawing: FrameDrawing, frame: FrameSize): FrameHandle[] {
   return Object.entries(drawing).flatMap(([layer, shape]): FrameHandle[] => {
     if (!shape) return [];
-    if (!isFrameArrow(shape)) return areaHandles(layer, shape);
+    if (!isFrameArrow(shape)) {
+      return [...areaHandles(layer, shape), rotateHandle(layer, shape, frame)];
+    }
     return [
       { x: shape.fromX, y: shape.fromY, target: { layer, part: "from" } },
       { x: shape.toX, y: shape.toY, target: { layer, part: "to" } },
@@ -190,12 +230,17 @@ function distanceToArrow(point: FramePoint, arrow: FrameArrow, width: number, he
   return Math.hypot(px - dx * t, py - dy * t);
 }
 
-function isInsideArea({ x, y }: FramePoint, { box, shape }: FrameArea) {
-  if (shape?.type === "ellipse") {
-    const nx = (x - box.x - box.width / 2) / (box.width / 2);
-    const ny = (y - box.y - box.height / 2) / (box.height / 2);
-    return nx * nx + ny * ny <= 1;
-  }
+/** Expresses a movement in units of the area's half-axes. */
+function alongAxes({ ux, uy, vx, vy }: FrameAxes, dx: number, dy: number) {
+  const determinant = ux * vy - uy * vx;
+  return {
+    along: (dx * vy - dy * vx) / determinant,
+    down: (ux * dy - uy * dx) / determinant,
+  };
+}
+
+function isInsideArea({ x, y }: FramePoint, area: FrameArea) {
+  const { box, shape } = area;
   if (shape?.type === "polygon") {
     let inside = false;
     shape.points.forEach((a, index) => {
@@ -206,7 +251,11 @@ function isInsideArea({ x, y }: FramePoint, { box, shape }: FrameArea) {
     });
     return inside;
   }
-  return x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
+  const center = frameBoxCenter(box);
+  const { along, down } = alongAxes(frameAreaAxes(area), x - center.x, y - center.y);
+  return shape?.type === "ellipse"
+    ? Math.hypot(along, down) <= 1
+    : Math.abs(along) <= 1 && Math.abs(down) <= 1;
 }
 
 /**
@@ -216,13 +265,13 @@ function isInsideArea({ x, y }: FramePoint, { box, shape }: FrameArea) {
 export function hitTestFrameShapes(
   point: FramePoint,
   drawing: FrameDrawing,
-  frame: { width: number; height: number },
+  frame: FrameSize,
   radius: number,
   handleLayer?: string,
 ): FrameEditTarget | null {
   let nearest: FrameEditTarget | null = null;
   let nearestDistance = radius;
-  for (const handle of frameShapeHandles(drawing)) {
+  for (const handle of frameShapeHandles(drawing, frame)) {
     if (handleLayer !== undefined && handle.target.layer !== handleLayer) continue;
     const distance = Math.hypot(
       (handle.x - point.x) * frame.width,
@@ -292,6 +341,119 @@ function resizeBox(
   return isLargeEnough(resized) ? resized : box;
 }
 
+function resizeRotated(
+  area: FrameArea,
+  type: "rectangle" | "ellipse",
+  axes: FrameAxes,
+  sideX: Side,
+  sideY: Side,
+  dx: number,
+  dy: number,
+  squareAspect?: number,
+): FrameArea {
+  const { ux, uy, vx, vy } = axes;
+  const { along, down } = alongAxes(axes, dx, dy);
+  const minScale = (x: number, y: number) => MIN_FRAME_SHAPE_SIZE / (2 * Math.hypot(x, y));
+  let scaleU = Math.max(1 + (sideX * along) / 2, minScale(ux, uy));
+  let scaleV = Math.max(1 + (sideY * down) / 2, minScale(vx, vy));
+  if (squareAspect && sideX && sideY) {
+    const lengthU = Math.hypot(ux * squareAspect, uy);
+    const lengthV = Math.hypot(vx * squareAspect, vy);
+    const length = Math.max(lengthU * scaleU, lengthV * scaleV);
+    scaleU = length / lengthU;
+    scaleV = length / lengthV;
+  }
+  const resizeBy = (share: number): FrameArea => {
+    const growU = (scaleU - 1) * share;
+    const growV = (scaleV - 1) * share;
+    const next = {
+      ux: ux * (1 + growU),
+      uy: uy * (1 + growU),
+      vx: vx * (1 + growV),
+      vy: vy * (1 + growV),
+    };
+    // The opposite side stays in place.
+    const center = frameAreaPoint(area, sideX * growU, sideY * growV);
+    return { box: frameAxesBounds(type, next, center), shape: { type, axes: next } };
+  };
+  const fits = ({ box }: FrameArea) =>
+    isLargeEnough(box) &&
+    isInsideStage(box) &&
+    isInsideStage({ x: box.x + box.width, y: box.y + box.height });
+  if (fits(resizeBy(1))) return resizeBy(1);
+  // Another corner would leave the margin, so go only as far as the shape fits.
+  let share = 0;
+  for (let step = 0.5; step > 0.001; step /= 2) {
+    if (fits(resizeBy(share + step))) share += step;
+  }
+  return share ? resizeBy(share) : area;
+}
+
+/** `aspect` is the frame's width / height. Turns clockwise around the center. */
+export function rotateFrameShape(shape: FrameShape, radians: number, aspect: number): FrameShape {
+  if (isFrameArrow(shape)) return shape;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const turn = (x: number, y: number) => ({
+    x: x * cos - (y * sin) / aspect,
+    y: x * aspect * sin + y * cos,
+  });
+  const center = frameBoxCenter(shape.box);
+  const outline = shape.shape;
+  let points: FramePoint[] = [];
+  let axes: FrameAxes | undefined;
+  let bounds: FrameBox;
+  if (outline?.type === "polygon") {
+    points = outline.points.map((point) => {
+      const { x, y } = turn(point.x - center.x, point.y - center.y);
+      return { x: center.x + x, y: center.y + y };
+    });
+    bounds = framePointsBounds(points);
+  } else {
+    const { ux, uy, vx, vy } = frameAreaAxes(shape);
+    const u = turn(ux, uy);
+    const v = turn(vx, vy);
+    axes = { ux: u.x, uy: u.y, vx: v.x, vy: v.y };
+    bounds = frameAxesBounds(outline?.type ?? "rectangle", axes, center);
+  }
+  const maxSize = MAX_EDGE - MIN_EDGE;
+  if (bounds.width > maxSize || bounds.height > maxSize) return shape;
+  // Turning near an edge can push a corner past the margin.
+  const box = moveBox(bounds, 0, 0);
+  if (!isLargeEnough(box)) return shape;
+  if (axes)
+    return { box, shape: { type: outline?.type === "ellipse" ? "ellipse" : "rectangle", axes } };
+  return (
+    createPolygonArea(
+      points.map(({ x, y }) => ({
+        x: clamp(x + box.x - bounds.x, MIN_EDGE, MAX_EDGE),
+        y: clamp(y + box.y - bounds.y, MIN_EDGE, MAX_EDGE),
+      })),
+    ) ?? shape
+  );
+}
+
+/** Turns a shape by the angle a drag makes around its center. `snap` stops at every 15°. */
+export function rotateFrameShapeByDrag(
+  shape: FrameShape,
+  from: FramePoint,
+  to: FramePoint,
+  aspect: number,
+  snap: boolean,
+): FrameShape {
+  if (isFrameArrow(shape)) return shape;
+  const center = frameBoxCenter(shape.box);
+  const angle = (point: FramePoint) =>
+    Math.atan2(point.y - center.y, (point.x - center.x) * aspect);
+  let radians = angle(to) - angle(from);
+  if (snap) {
+    const { ux, uy } = frameAreaAxes(shape);
+    const start = Math.atan2(uy, ux * aspect);
+    radians = Math.round((start + radians) / ROTATE_SNAP) * ROTATE_SNAP - start;
+  }
+  return rotateFrameShape(shape, radians, aspect);
+}
+
 function moveArea(
   area: FrameArea,
   target: FrameEditTarget,
@@ -321,6 +483,10 @@ function moveArea(
     return createPolygonArea(points) ?? area;
   }
   if (target.part === "resize") {
+    if (shape && shape.type !== "polygon" && shape.axes) {
+      const { x, y } = target;
+      return resizeRotated(area, shape.type, shape.axes, x, y, dx, dy, squareAspect);
+    }
     return { ...area, box: resizeBox(box, target.x, target.y, dx, dy, squareAspect) };
   }
   return area;

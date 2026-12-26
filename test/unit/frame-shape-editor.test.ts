@@ -9,9 +9,17 @@ import {
   insertPolygonPoint,
   moveFrameTarget,
   removePolygonPoint,
+  rotateFrameShape,
+  rotateFrameShapeByDrag,
 } from "~/utils/frame-shape-editor";
 import { doorwayGeometryToDrawing, drawingToDoorwayGeometry } from "~/utils/doorway-calibration";
-import { FRAME_MARGIN, MAX_POLYGON_POINTS, frameAreaSchema } from "#shared/utils/frame-shape";
+import {
+  FRAME_MARGIN,
+  MAX_POLYGON_POINTS,
+  computeAreaLayout,
+  frameAreaPoint,
+  frameAreaSchema,
+} from "#shared/utils/frame-shape";
 import { doorwayGeometrySchema } from "#shared/utils/settings";
 
 const frame = { width: 800, height: 400 };
@@ -234,5 +242,83 @@ describe("doorwayGeometrySchema", () => {
     const box = { x: 0.1, y: 0.1, width: 0.2, height: 0.2 };
     expect(doorwayGeometrySchema.parse({ box, arrow })).toEqual({ box, arrow });
     expect(doorwayGeometrySchema.safeParse({ ...triangle, box, arrow }).success).toBe(false);
+  });
+});
+
+describe("rotating", () => {
+  const aspect = frame.width / frame.height;
+  const from = { x: 0.4, y: 0.4 };
+  const to = { x: 0.6, y: 0.5 };
+  const ellipse = createBoxArea("ellipse", from, to)!;
+  const rectangle = createBoxArea("rectangle", from, to)!;
+  const turn = (area: FrameArea, degrees: number) =>
+    rotateFrameShape(area, (degrees * Math.PI) / 180, aspect) as FrameArea;
+
+  it("turns in pixels, so the shape keeps its size", () => {
+    const layout = computeAreaLayout(turn(ellipse, 30), frame.width, frame.height).shape;
+    if (layout.type !== "ellipse") throw new Error("Expected an ellipse.");
+    expect(layout.rx).toBeCloseTo(80);
+    expect(layout.ry).toBeCloseTo(20);
+    expect(layout.angle).toBeCloseTo(30);
+
+    // 160 x 40 px on its side is 40 x 160 px.
+    const { box } = turn(rectangle, 90);
+    expect(box.width * frame.width).toBeCloseTo(40);
+    expect(box.height * frame.height).toBeCloseTo(160);
+  });
+
+  it("saves every shape at every angle, even beside the margin", () => {
+    const edge = createBoxArea("rectangle", { x: -0.15, y: 0.4 }, { x: 0.2, y: 0.5 })!;
+    for (const area of [ellipse, rectangle, triangle, edge]) {
+      for (let degrees = 0; degrees < 360; degrees += 15) {
+        const turned = turn(area, degrees);
+        expect(frameAreaSchema.safeParse(turned).success).toBe(true);
+      }
+    }
+  });
+
+  it("snaps to 15 degree steps and hits only the turned outline", () => {
+    const center = { x: 0.5, y: 0.45 };
+    const at = (degrees: number) => ({
+      x: center.x + (100 * Math.cos((degrees * Math.PI) / 180)) / frame.width,
+      y: center.y + (100 * Math.sin((degrees * Math.PI) / 180)) / frame.height,
+    });
+    const turned = rotateFrameShapeByDrag(ellipse, at(-90), at(-3), aspect, true) as FrameArea;
+    const layout = computeAreaLayout(turned, frame.width, frame.height).shape;
+    expect(layout).toMatchObject({ angle: expect.closeTo(90) });
+
+    const hit = (x: number, y: number) =>
+      hitTestFrameShapes({ x, y }, { a: turned }, frame, 1, "none");
+    expect(hit(0.5, 0.6)).toEqual({ layer: "a", part: "body" });
+    expect(hit(0.58, 0.45)).toBeNull();
+  });
+
+  it("resizes along the turned sides and keeps the opposite side in place", () => {
+    const turned = turn(rectangle, 30);
+    const target = { layer: "a", part: "resize", x: 1, y: 0 } as const;
+    const side = frameAreaPoint(turned, 1, 0);
+    const wanted = frameAreaPoint(turned, 1.5, 0);
+    const drag = (dx: number, dy: number, aspectLock?: number) =>
+      moveFrameTarget({ a: turned }, target, dx, dy, aspectLock).a as FrameArea;
+    const resized = drag(wanted.x - side.x, wanted.y - side.y);
+    expect(frameAreaPoint(resized, 1, 0).x).toBeCloseTo(wanted.x);
+    expect(frameAreaPoint(resized, 1, 0).y).toBeCloseTo(wanted.y);
+    expect(frameAreaPoint(resized, -1, 0).x).toBeCloseTo(frameAreaPoint(turned, -1, 0).x);
+
+    for (const [dx, dy] of [
+      [3, 3],
+      [-3, -3],
+    ] as const) {
+      expect(frameAreaSchema.safeParse(drag(dx, dy)).success).toBe(true);
+    }
+  });
+
+  it("offers a rotate handle inside the stage", () => {
+    const top = createBoxArea("ellipse", { x: 0.4, y: -0.15 }, { x: 0.6, y: 0.1 })!;
+    const below = { x: 0.5, y: 0.1 + 28 / frame.height };
+    expect(hitTestFrameShapes(below, { a: top }, frame, 5)).toEqual({
+      layer: "a",
+      part: "rotate",
+    });
   });
 });

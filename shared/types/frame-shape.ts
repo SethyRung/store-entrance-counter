@@ -21,7 +21,21 @@ export interface FrameArrow {
   toY: number;
 }
 
-export type FrameAreaOutline = { type: "ellipse" } | { type: "polygon"; points: FramePoint[] };
+/**
+ * A rotated shape's half-axes: from its center to the middle of its right (`u`) and bottom (`v`)
+ * sides. Kept as frame fractions, so they hold at any resolution.
+ */
+export interface FrameAxes {
+  ux: number;
+  uy: number;
+  vx: number;
+  vy: number;
+}
+
+export type FrameAreaOutline =
+  | { type: "rectangle"; axes: FrameAxes }
+  | { type: "ellipse"; axes?: FrameAxes }
+  | { type: "polygon"; points: FramePoint[] };
 
 export interface FrameArea {
   /** Bounds of the area. Without `shape`, the area is the box itself. */

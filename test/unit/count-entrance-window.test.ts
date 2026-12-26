@@ -174,6 +174,17 @@ it("describes ellipse and polygon doorway areas to Gemini", async () => {
           inArea: { box: { x: 0.1, y: 0.7, width: 0.5, height: 0.2 }, shape: { type: "ellipse" } },
         },
       },
+      {
+        ...clip!,
+        doorGeometry: {
+          box: { x: 0.3, y: 0.3, width: 0.4, height: 0.4 },
+          shape: { type: "rectangle", axes: { ux: 0.1, uy: 0.1, vx: -0.1, vy: 0.1 } },
+          inArea: {
+            box: { x: 0.4, y: 0.2, width: 0.2, height: 0.6 },
+            shape: { type: "ellipse", axes: { ux: 0, uy: 0.3, vx: -0.1, vy: 0 } },
+          },
+        },
+      },
     ],
   });
 
@@ -184,6 +195,8 @@ it("describes ellipse and polygon doorway areas to Gemini", async () => {
   expect(text).toContain("green DOOR polygon");
   expect(text).toContain("IN area box [x=0.10, y=0.70, w=0.50, h=0.20]");
   expect(text).toContain("green DOOR box and orange IN area ellipse");
+  expect(text).toContain("polygon (0.50, 0.30), (0.70, 0.50), (0.50, 0.70), (0.30, 0.50)");
+  expect(text).toContain("axes end at (0.50, 0.20), (0.60, 0.50), (0.50, 0.80), (0.40, 0.50)");
 });
 
 it("filters borderline entries below minEntryConfidence while preserving raw probabilities", async () => {

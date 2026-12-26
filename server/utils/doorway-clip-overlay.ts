@@ -20,7 +20,10 @@ function buildAreaSvg(
 ): string {
   const style = `fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"`;
   if (shape.type === "ellipse") {
-    return `<ellipse cx="${shape.cx}" cy="${shape.cy}" rx="${shape.rx}" ry="${shape.ry}" ${style} />`;
+    const rotation = shape.angle
+      ? ` transform="rotate(${shape.angle.toFixed(2)} ${shape.cx} ${shape.cy})"`
+      : "";
+    return `<ellipse cx="${shape.cx}" cy="${shape.cy}" rx="${shape.rx}" ry="${shape.ry}" ${style}${rotation} />`;
   }
   if (shape.type === "polygon") {
     const points = shape.points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");

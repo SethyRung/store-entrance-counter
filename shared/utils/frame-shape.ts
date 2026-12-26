@@ -1,5 +1,11 @@
 import { z } from "zod";
-import type { FrameArea, FrameArrow, FrameBox, FramePoint } from "#shared/types/frame-shape";
+import type {
+  FrameArea,
+  FrameArrow,
+  FrameAxes,
+  FrameBox,
+  FramePoint,
+} from "#shared/types/frame-shape";
 
 export const MIN_POLYGON_POINTS = 3;
 export const MAX_POLYGON_POINTS = 20;
@@ -16,6 +22,49 @@ export function framePointsBounds(points: readonly FramePoint[]): FrameBox {
   const x = Math.min(...xs);
   const y = Math.min(...ys);
   return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+}
+
+/** The bounds of a rotated rectangle or ellipse. */
+export function frameAxesBounds(
+  type: "rectangle" | "ellipse",
+  { ux, uy, vx, vy }: FrameAxes,
+  center: FramePoint,
+): FrameBox {
+  const reach = (u: number, v: number) =>
+    type === "ellipse" ? Math.hypot(u, v) : Math.abs(u) + Math.abs(v);
+  const halfWidth = reach(ux, vx);
+  const halfHeight = reach(uy, vy);
+  return {
+    x: center.x - halfWidth,
+    y: center.y - halfHeight,
+    width: halfWidth * 2,
+    height: halfHeight * 2,
+  };
+}
+
+export function frameBoxCenter(box: FrameBox): FramePoint {
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+export function frameAreaAxes({ box, shape }: FrameArea): FrameAxes {
+  const axes = shape && shape.type !== "polygon" ? shape.axes : undefined;
+  return axes ?? { ux: box.width / 2, uy: 0, vx: 0, vy: box.height / 2 };
+}
+
+/** A point on the area's own axes: (1, 0) is the middle of its right side, (0, 0) its center. */
+export function frameAreaPoint(area: FrameArea, along: number, down: number): FramePoint {
+  const center = frameBoxCenter(area.box);
+  const { ux, uy, vx, vy } = frameAreaAxes(area);
+  return { x: center.x + along * ux + down * vx, y: center.y + along * uy + down * vy };
+}
+
+export function frameAreaCorners(area: FrameArea): FramePoint[] {
+  return [
+    frameAreaPoint(area, -1, -1),
+    frameAreaPoint(area, 1, -1),
+    frameAreaPoint(area, 1, 1),
+    frameAreaPoint(area, -1, 1),
+  ];
 }
 
 /** The part of `box` inside a frame of the given size. */
@@ -47,8 +96,17 @@ const areaSize = z
   .max(1 + 2 * (FRAME_MARGIN + MARGIN_TOLERANCE));
 const maxAreaEdge = 1 + FRAME_MARGIN + MARGIN_TOLERANCE;
 
+const axisComponent = z.number().min(-maxAreaEdge).max(maxAreaEdge);
+const areaAxesSchema = z.strictObject({
+  ux: axisComponent,
+  uy: axisComponent,
+  vx: axisComponent,
+  vy: axisComponent,
+});
+
 const areaOutlineSchema = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("ellipse") }),
+  z.strictObject({ type: z.literal("rectangle"), axes: areaAxesSchema }),
+  z.strictObject({ type: z.literal("ellipse"), axes: areaAxesSchema.optional() }),
   z.strictObject({
     type: z.literal("polygon"),
     points: z
@@ -77,22 +135,25 @@ export const frameAreaFields = {
   shape: areaOutlineSchema.optional(),
 };
 
-export function matchesPolygonBounds({ box, shape }: FrameArea) {
-  if (shape?.type !== "polygon") return true;
-  const bounds = framePointsBounds(shape.points);
+export function matchesShapeBounds({ box, shape }: FrameArea) {
+  if (!shape || (shape.type !== "polygon" && !shape.axes)) return true;
+  const bounds =
+    shape.type === "polygon"
+      ? framePointsBounds(shape.points)
+      : frameAxesBounds(shape.type, shape.axes!, frameBoxCenter(box));
   return (["x", "y", "width", "height"] as const).every(
     (key) => Math.abs(bounds[key] - box[key]) <= 0.001,
   );
 }
 
-export const polygonBoundsError = {
-  message: "Area box must match the polygon bounds.",
+export const shapeBoundsError = {
+  message: "Area box must match the shape bounds.",
   path: ["box"],
 };
 
 export const frameAreaSchema = z
   .strictObject(frameAreaFields)
-  .refine(matchesPolygonBounds, polygonBoundsError);
+  .refine(matchesShapeBounds, shapeBoundsError);
 
 export const frameArrowSchema = z.strictObject({
   fromX: unitCoordinate,
@@ -103,7 +164,14 @@ export const frameArrowSchema = z.strictObject({
 
 export type FrameOutlineLayout =
   | { type: "rectangle" }
-  | { type: "ellipse"; cx: number; cy: number; rx: number; ry: number }
+  | {
+      type: "ellipse";
+      cx: number;
+      cy: number;
+      rx: number;
+      ry: number;
+      /** Degrees, clockwise. */ angle: number;
+    }
   | { type: "polygon"; points: [number, number][] };
 
 export interface FrameAreaLayout {
@@ -134,15 +202,32 @@ export function computeOverlayMetrics(height: number) {
 }
 
 function computeOutlineLayout(
-  shape: FrameArea["shape"],
+  area: FrameArea,
   box: FrameBox,
   width: number,
   height: number,
 ): FrameOutlineLayout {
+  const { shape } = area;
   if (shape?.type === "ellipse") {
-    const rx = box.width / 2;
-    const ry = box.height / 2;
-    return { type: "ellipse", cx: box.x + rx, cy: box.y + ry, rx, ry };
+    const { x: cx, y: cy } = frameBoxCenter(box);
+    if (!shape.axes) {
+      return { type: "ellipse", cx, cy, rx: box.width / 2, ry: box.height / 2, angle: 0 };
+    }
+    const { ux, uy, vx, vy } = shape.axes;
+    return {
+      type: "ellipse",
+      cx,
+      cy,
+      rx: Math.hypot(ux * width, uy * height),
+      ry: Math.hypot(vx * width, vy * height),
+      angle: (Math.atan2(uy * height, ux * width) * 180) / Math.PI,
+    };
+  }
+  if (shape?.type === "rectangle") {
+    return {
+      type: "polygon",
+      points: frameAreaCorners(area).map(({ x, y }) => [x * width, y * height]),
+    };
   }
   if (shape?.type === "polygon") {
     return {
@@ -160,7 +245,7 @@ export function computeAreaLayout(area: FrameArea, width: number, height: number
     width: Math.max(4, Math.round(area.box.width * width)),
     height: Math.max(4, Math.round(area.box.height * height)),
   };
-  return { box, shape: computeOutlineLayout(area.shape, box, width, height) };
+  return { box, shape: computeOutlineLayout(area, box, width, height) };
 }
 
 export function computeArrowLayout(

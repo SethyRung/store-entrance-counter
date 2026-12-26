@@ -33,7 +33,7 @@ Repeat this for each camera that will contribute to the count.
 2. Click **Calibrate Doorway** or **Recalibrate**. Use **Refresh Snapshot** for a saved camera or **Upload Frame** with a clear JPEG, PNG, or WebP frame from that camera.
 3. In the **Areas** list, choose **Doorway** and mark the threshold people cross with a **Rectangle**, **Ellipse**, or **Polygon**. Then choose **IN** and either draw an **Arrow** from outside the doorway toward the store interior, or mark the area just inside the store with one of the other shapes.
    - Drag to draw a rectangle, ellipse, or arrow. Hold **Shift** for a square or circle. For a polygon, click each corner, then click the first point to close it.
-   - Click a shape, or its name in the list, to select it. Drag inside it to move it, or drag its handles to reshape it. Drag a small midpoint handle to add a polygon point.
+   - Click a shape, or its name in the list, to select it. Drag inside it to move it, or drag its handles to reshape it. Drag the round arrow, or press **[** and **]**, to rotate it; hold **Shift** while dragging to turn in 15° steps. Drag a small midpoint handle to add a polygon point.
    - Click the trash icon next to its name or press **Delete** to remove it and draw it again. With a polygon point selected, **Delete** removes only that point.
    - Press the arrow keys to nudge the selected shape or handle. Hold **Shift** for larger steps.
 4. Click **Apply Calibration**. In **Doorway description (sent to Gemini)**, describe where the doorway appears and which screen direction means entering. For example, “The glass doorway is at the upper right. People enter by moving diagonally down and left onto the café floor.”

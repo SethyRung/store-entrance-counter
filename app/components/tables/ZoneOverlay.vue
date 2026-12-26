@@ -65,6 +65,7 @@ const LABEL_CLASSES: Record<TableTone, string> = {
           :cy="shape.cy"
           :rx="shape.rx"
           :ry="shape.ry"
+          :transform="`rotate(${shape.angle} ${shape.cx} ${shape.cy})`"
         />
         <polygon
           v-else-if="shape.type === 'polygon'"

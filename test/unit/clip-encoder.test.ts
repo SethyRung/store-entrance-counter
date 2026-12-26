@@ -68,6 +68,9 @@ describe("clip-encoder", () => {
       buildDoorwayOverlaySvg(320, 240, { box, shape, arrow }, "Front").toString("utf8");
 
     expect(render({ type: "ellipse" })).toContain('<ellipse cx="128" cy="120" rx="64" ry="60"');
+    expect(render({ type: "ellipse", axes: { ux: 0, uy: 0.25, vx: -0.2, vy: 0 } })).toMatch(
+      /<ellipse cx="128" cy="120" rx="60" ry="64" .*rotate\(90\.00 128 120\)/,
+    );
     expect(
       render({
         type: "polygon",

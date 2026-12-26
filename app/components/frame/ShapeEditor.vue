@@ -35,6 +35,8 @@ const SHAPES: { value: FrameShapeType; label: string; icon: string }[] = [
 
 const CANVAS_WIDTH = 1280;
 const HANDLE_HIT_RADIUS = 12;
+// lucide "rotate-cw", on a 24 x 24 grid.
+const ROTATE_ICON_PATH = "M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8M21 3v5h-5";
 // The canvas also covers the margin around the picture, so shapes can reach past its edges.
 const STAGE_SCALE = 1 + 2 * FRAME_MARGIN;
 const FRAME_INSET = `${(FRAME_MARGIN / STAGE_SCALE) * 100}%`;
@@ -73,7 +75,7 @@ const toolHint = computed(() => {
   const { target, arrowHint } = activeLayer.value;
   switch (activeTool.value) {
     case "edit":
-      return "Click a shape to select it. Drag a shape to move it or a handle to reshape it. Arrow keys nudge the selection; Delete removes it.";
+      return "Click a shape to select it. Drag a shape to move it or a handle to reshape it. Drag the round arrow, or press [ and ], to rotate it. Arrow keys nudge the selection; Delete removes it.";
     case "rectangle":
       return `Drag over the ${target}. Hold Shift for a square. It can reach past the picture edge.`;
     case "ellipse":
@@ -101,7 +103,11 @@ const canvasCursor = computed(() => {
   const target = hovered.value;
   if (!target) return "default";
   if (target.part === "body") return "move";
-  if (target.part !== "resize") return "pointer";
+  if (target.part === "rotate") return "grab";
+  const shape = drawing.value[target.layer];
+  const isRotated =
+    shape && !isFrameArrow(shape) && shape.shape && "axes" in shape.shape && shape.shape.axes;
+  if (target.part !== "resize" || isRotated) return "pointer";
   if (!target.x) return "ns-resize";
   if (!target.y) return "ew-resize";
   return target.x === target.y ? "nwse-resize" : "nesw-resize";
@@ -132,14 +138,39 @@ function drawHandle(
   ctx.stroke();
 }
 
+function drawRotateHandle(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  unit: number,
+  color: string,
+) {
+  const iconScale = (18 / 24) * unit;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(iconScale, iconScale);
+  ctx.translate(-12, -12);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.shadowBlur = 3 * unit;
+  ctx.stroke(new Path2D(ROTATE_ICON_PATH));
+  ctx.restore();
+}
+
 function drawEditHandles(ctx: CanvasRenderingContext2D, width: number, height: number) {
   const unit = displayScale();
-  for (const { x, y, target } of frameShapeHandles(drawing.value)) {
+  for (const { x, y, target } of frameShapeHandles(drawing.value, displayedFrame())) {
     // Handles on every shape would hide the picture and overlap each other.
     if (target.layer !== activeLayerId.value) continue;
     const color = layerById(target.layer).style.color;
     const isSelected = isSameTarget(target, selected.value);
     const radius = (target.part === "midpoint" ? 3 : 5) * unit;
+    if (target.part === "rotate") {
+      drawRotateHandle(ctx, x * width, y * height, unit, color);
+      continue;
+    }
     drawHandle(
       ctx,
       x * width,
@@ -224,8 +255,12 @@ function pointerCoords(event: PointerEvent) {
 }
 
 function squareAspect(event: PointerEvent) {
-  const canvas = canvasRef.value;
-  return event.shiftKey && canvas ? canvas.width / canvas.height : undefined;
+  return event.shiftKey ? frameAspect() : undefined;
+}
+
+function frameAspect() {
+  const { width, height } = displayedFrame();
+  return width / height;
 }
 
 function isNear(a: FramePoint, b: FramePoint) {
@@ -312,7 +347,8 @@ function onPointerDown(event: PointerEvent) {
       if (shape) drawing.value = { ...drawing.value, [layer]: insertPolygonPoint(shape, index) };
       target = { layer, part: "vertex", index: index + 1 };
     }
-    selected.value = target;
+    // The keyboard acts on the whole shape after a rotation.
+    selected.value = target?.part === "rotate" ? { layer: target.layer, part: "body" } : target;
     if (!target) return;
     activeLayerId.value = target.layer;
   }
@@ -342,7 +378,19 @@ function onPointerMove(event: PointerEvent) {
   }
 
   const { from, before, origin, target } = drag;
-  if (target) {
+  const rotating = target?.part === "rotate" ? origin[target.layer] : null;
+  if (target && rotating) {
+    drawing.value = {
+      ...origin,
+      [target.layer]: rotateFrameShapeByDrag(
+        rotating,
+        from,
+        current,
+        frameAspect(),
+        event.shiftKey,
+      ),
+    };
+  } else if (target) {
     drawing.value = moveFrameTarget(
       origin,
       target,
@@ -418,6 +466,13 @@ function onKeyDown(event: KeyboardEvent) {
       (nudge[0] * step) / frame.width,
       (nudge[1] * step) / frame.height,
     );
+    event.preventDefault();
+  } else if (event.key === "[" || event.key === "]") {
+    const { layer } = selected.value;
+    const shape = drawing.value[layer];
+    if (!shape) return;
+    const radians = ((event.key === "]" ? 1 : -1) * Math.PI) / 180;
+    drawing.value = { ...drawing.value, [layer]: rotateFrameShape(shape, radians, frameAspect()) };
     event.preventDefault();
   } else if (event.key === "Delete" || event.key === "Backspace") {
     if (selected.value.part === "vertex") removeSelectedPoint();
