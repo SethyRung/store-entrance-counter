@@ -146,6 +146,26 @@ it("sends synchronized multi-angle videos, reference image, and doorway metadata
   expect(requestBody.questions.exit_count.criteria).toHaveLength(31);
 });
 
+it("explains a cropped video and excludes staff", async () => {
+  decide.mockResolvedValueOnce({
+    answers: {
+      ...noExits,
+      has_entry: { type: "noul", noul: 0.05, confidence: 0.95 },
+      over_limit: { type: "noul", noul: 0.01, confidence: 0.99 },
+      entry_count: { type: "score", confidence: 0.9, probabilities: { "0": 0.9 } },
+    },
+  });
+  const [clip, uncropped] = baseInput.clips;
+  const crop = { x: 0.6, y: 0.55, width: 0.4, height: 0.4 };
+  const { countWindow } = createEntranceWindowCounter({ geminiApiKey: "test-key" });
+  await countWindow!({ ...baseInput, clips: [{ ...clip!, crop }, uncropped!] });
+
+  const text = JSON.stringify(decide.mock.lastCall?.[0].input);
+  expect(text).toContain("Staff are not customers");
+  expect(text.match(/zoomed in on the doorway/g)).toHaveLength(1);
+  expect(text).toContain("only the part [x=0.60, y=0.55, w=0.40, h=0.40]");
+});
+
 it("describes ellipse and polygon doorway areas to Gemini", async () => {
   decide.mockResolvedValueOnce({
     answers: {

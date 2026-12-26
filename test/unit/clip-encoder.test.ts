@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { FrameAreaOutline } from "#shared/types/frame-shape";
 import {
   encodeAnnotatedClip,
@@ -154,5 +154,25 @@ describe("clip-encoder", () => {
     expect(result.overlayMode).toBe("svg");
     expect(result.videoMp4.length).toBeGreaterThan(500);
     expect(result.videoMp4.subarray(4, 8).toString("ascii")).toBe("ftyp");
+  });
+
+  it("crops the clip before drawing the overlay", async () => {
+    const jpeg = await makeSampleJpeg(320, 240);
+    const renderSvg = vi.fn(() => Buffer.from("<svg/>"));
+    const { videoMp4 } = await encodeAnnotatedClip({
+      frames: [0, 500].map((capturedAt) => ({ data: jpeg, capturedAt })),
+      fps: 2,
+      overlapSec: 0,
+      crop: { x: 0.6, y: 0.6, width: 0.4, height: 0.4 },
+      overlay: {
+        renderSvg,
+        fallback: { box: { x: 0, y: 0, width: 1, height: 1 }, color: "0x10b981" },
+      },
+    });
+    expect(renderSvg).toHaveBeenCalledWith(128, 96);
+    // The MP4 track header ends with its size as 16.16 fixed-point numbers.
+    const header = videoMp4.indexOf("tkhd") + 4;
+    expect(videoMp4.readUInt32BE(header + 76) / 65536).toBe(128);
+    expect(videoMp4.readUInt32BE(header + 80) / 65536).toBe(96);
   });
 });

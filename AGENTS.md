@@ -32,11 +32,11 @@ Only `test/unit/` exists. Vitest also defines `nuxt` and `e2e` projects, but the
 
 `server/plugins/cctv.ts` is the composition root. It builds one in-process `CctvWorker` and wires in the database, the Gemini counter, and settings reloads. Camera buffers and the scoring queue live in memory, so the app assumes a single long-running Node server.
 
-1. **`cctv-camera.ts`**: one FFmpeg process per camera, producing a main and a grid JPEG stream. Capture runs only while counting, being viewed, or serving a snapshot. Frames are buffered only while counting.
+1. **`cctv-camera.ts`**: one FFmpeg process per camera, producing a main and a grid JPEG stream. Capture runs only while counting, being viewed, or serving a snapshot. Main frames are buffered for clips, only while counting.
 2. **`cctv-worker.ts`**: a 250 ms tick drives cameras and every monitor's runner. Session state (`stopped`/`running`) is persisted and restored on boot; control and reload commands are serialized.
 3. **`monitor-runner.ts`** and **`scoring-queue.ts`**: close a window every `clipDurationSec` with `clipOverlapSec` of earlier footage as context, then run it with bounded concurrency. Window ends follow the schedule, not the tick time, so windows stay contiguous. No frames → `skipped`; full queue → `dropped`.
 4. **`entrance-monitor.ts`**: inserts the row as `scoring`, encodes each camera's clip, calls the counter, persists the result, and tracks today's totals.
-5. **`clip-encoder.ts`**: burns in `[CONTEXT]`/`[COUNT]` labels and the monitor's overlay (`doorway-clip-overlay.ts` for the entrance). The overlay falls back from SVG (`rsvg-convert`) to box only; `overlayMode` tells the prompt what is actually drawn, so keep the two in sync.
+5. **`clip-encoder.ts`**: crops the clip around the doorway (`doorway-crop.ts`), then burns in `[CONTEXT]`/`[COUNT]` labels and the monitor's overlay (`doorway-clip-overlay.ts` for the entrance). The overlay falls back from SVG (`rsvg-convert`) to box only; `overlayMode` tells the prompt what is actually drawn, so keep the two in sync.
 6. **`count-entrance-window.ts`**: sends all camera angles in one request, so a crossing seen by several cameras is counted once. Entries and exits are parsed independently; one direction may be `null` with an `errorMessage` while the window is still `scored`. Calls go through `decision-client.ts`, which owns the model name, retries, and the deadline.
 
 A camera counts entrance traffic only if it has a doorway drawn (`doorGeometry`); there is no separate switch.

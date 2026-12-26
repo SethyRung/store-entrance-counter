@@ -6,7 +6,6 @@ import type {
   EntranceWindowDecisionResult,
 } from "#server/utils/count-entrance-window";
 import { formatStoreDate } from "#server/utils/customer-entry-date";
-import { createDoorwayClipOverlay } from "#server/utils/doorway-clip-overlay";
 import type {
   CameraRuntimeEntry,
   CapturedCameraFrames,
@@ -14,6 +13,7 @@ import type {
   Monitor,
   MonitorWindow,
 } from "#server/utils/monitor";
+import { encodeWindowClips } from "#server/utils/window-clips";
 
 export type CountingWindowPatch = Partial<
   Omit<
@@ -175,40 +175,22 @@ export class EntranceMonitor implements Monitor<CountingConfigSummary, EntranceA
     const { countWindow } = this.options.counter();
     if (!countWindow) throw new Error("Gemini API key is not configured.");
 
-    const settledClips = await Promise.allSettled(
-      captured.map(async ({ entry, frames }): Promise<EntranceClipInput> => {
-        const doorGeometry = entry.metadata?.doorGeometry ?? null;
-        const { videoMp4, overlayMode } = await this.options.encodeClip({
-          frames,
-          fps: config.clipFps,
-          overlapSec: window.overlapSec,
-          captureFromMs: window.captureFromMs,
-          windowEndMs: window.endMs,
-          overlay: doorGeometry && createDoorwayClipOverlay(doorGeometry, entry.label),
-          signal,
-        });
-        return {
-          cameraId: entry.id,
-          label: entry.label,
-          viewSide: entry.metadata?.viewSide ?? "outside",
-          doorNotes: entry.metadata?.doorNotes ?? "",
-          doorGeometry,
-          referenceImage: entry.metadata?.referenceImage ?? null,
-          overlayMode,
-          videoMp4,
-        };
-      }),
+    const windowClips = await encodeWindowClips(
+      window,
+      captured,
+      this.options.encodeClip,
+      "DOOR",
+      ({ metadata }) => metadata?.doorGeometry,
     );
-    captured.length = 0;
-    signal.throwIfAborted();
-
-    const clips = settledClips.flatMap((clip) => (clip.status === "fulfilled" ? clip.value : []));
-    if (clips.length === 0) {
-      const failure = settledClips.find((clip) => clip.status === "rejected");
-      throw failure?.reason instanceof Error
-        ? failure.reason
-        : new Error("All camera clip encodings failed.");
-    }
+    const clips = windowClips.map(({ entry, geometry, ...clip }): EntranceClipInput => ({
+      ...clip,
+      cameraId: entry.id,
+      label: entry.label,
+      viewSide: entry.metadata?.viewSide ?? "outside",
+      doorNotes: entry.metadata?.doorNotes ?? "",
+      doorGeometry: geometry,
+      referenceImage: entry.metadata?.referenceImage ?? null,
+    }));
 
     const decision = await countWindow(
       {

@@ -44,7 +44,6 @@ export class CctvCamera {
   #waiters = new Set<() => void>();
   #buffer: CctvFrame[] = [];
   #lastBufferedAt = 0;
-  #lastGridAt = 0;
   #bufferIntervalMs = 0;
   #bufferRetentionMs = 0;
 
@@ -204,14 +203,9 @@ export class CctvCamera {
           const frame: CctvFrame = { data, capturedAt };
           this.frame = frame;
           this.#deadline = capturedAt + 12_000;
-          if (capturedAt - this.#lastGridAt > 1000) {
-            this.#pushBufferedFrame(frame);
-          }
-        } else {
-          const frame: CctvFrame = { data: packet.data, capturedAt };
-          this.gridFrame = frame;
-          this.#lastGridAt = capturedAt;
           this.#pushBufferedFrame(frame);
+        } else {
+          this.gridFrame = { data: packet.data, capturedAt };
         }
         this.#notify();
       }

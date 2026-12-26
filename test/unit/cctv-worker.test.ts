@@ -796,7 +796,7 @@ it("pushes consecutive MJPEG preview frames immediately without polling delay", 
   }
 });
 
-it("streams main and grid packets separately while buffering grid frames for clip encoding", async () => {
+it("streams main and grid packets separately while buffering main frames for clip encoding", async () => {
   vi.useFakeTimers();
   const entrance = new CctvCamera(async function* (signal) {
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -811,7 +811,7 @@ it("streams main and grid packets separately while buffering grid frames for cli
   });
 
   const encodeClip = vi.fn(async ({ frames }) => {
-    expect(frames.map((f) => f.data.toString())).toEqual(["grid-1", "grid-2"]);
+    expect(frames.map((f) => f.data.toString())).toEqual(["main-1", "main-2"]);
     return { videoMp4: Buffer.from("mp4"), overlayMode: "none" as const };
   });
   worker = new CctvWorker({

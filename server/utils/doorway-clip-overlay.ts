@@ -42,13 +42,14 @@ export function buildDoorwayOverlaySvg(
   height: number,
   geometry: DoorwayGeometry,
   label: string,
+  tag = "DOOR",
 ): Buffer {
   const layout = computeDoorwayOverlayLayout(width, height, geometry);
   const { arrow, inArea, fontSize, strokeWidth } = layout;
   const box = clipBoxToFrame(layout.box, layout.width, layout.height);
   const inBox = inArea && clipBoxToFrame(inArea.box, layout.width, layout.height);
 
-  const tagText = label ? `DOOR · ${label}` : "DOOR";
+  const tagText = label ? `${tag} · ${label}` : tag;
   const tagWidth = Math.min(layout.width, tagText.length * Math.round(fontSize * 0.62) + 14);
   const tagX = Math.max(0, Math.min(box.x, layout.width - tagWidth));
   const tagY = Math.max(fontSize + 6, box.y - 6);
@@ -72,9 +73,13 @@ export function buildDoorwayOverlaySvg(
   return Buffer.from(svg, "utf8");
 }
 
-export function createDoorwayClipOverlay(geometry: DoorwayGeometry, label: string): ClipOverlay {
+export function createDoorwayClipOverlay(
+  geometry: DoorwayGeometry,
+  label: string,
+  tag?: string,
+): ClipOverlay {
   return {
-    renderSvg: (width, height) => buildDoorwayOverlaySvg(width, height, geometry, label),
+    renderSvg: (width, height) => buildDoorwayOverlaySvg(width, height, geometry, label, tag),
     fallback: { box: geometry.box, color: DOORWAY_OVERLAY_COLORS.boxStroke.replace("#", "0x") },
   };
 }

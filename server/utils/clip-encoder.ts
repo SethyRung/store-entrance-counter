@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { FrameArea } from "#shared/types/frame-shape";
+import type { FrameArea, FrameBox } from "#shared/types/frame-shape";
 import { clipBoxToFrame } from "#shared/utils/frame-shape";
 import type { CctvFrame } from "#server/utils/cctv-camera";
 
@@ -163,6 +163,8 @@ export interface EncodeClipOptions {
   overlapSec: number;
   captureFromMs?: number;
   windowEndMs?: number;
+  /** The part of the picture to keep. The overlay is drawn on the cropped picture. */
+  crop?: FrameBox | null;
   overlay?: ClipOverlay | null;
   signal?: AbortSignal;
 }
@@ -183,8 +185,13 @@ export async function encodeAnnotatedClip(options: EncodeClipOptions): Promise<E
   let overlayMode: ClipOverlayMode = "none";
 
   const dims = readJpegDimensions(alignedFrames[0]!.data) ?? { width: 640, height: 360 };
-  const evenW = Math.max(2, dims.width - (dims.width % 2));
-  const evenH = Math.max(2, dims.height - (dims.height % 2));
+  const toEven = (size: number) => Math.max(2, 2 * Math.floor(size / 2));
+  const { crop } = options;
+  const evenW = toEven(dims.width * (crop?.width ?? 1));
+  const evenH = toEven(dims.height * (crop?.height ?? 1));
+  const cropFilter = crop
+    ? `crop=${evenW}:${evenH}:${Math.round(dims.width * crop.x)}:${Math.round(dims.height * crop.y)},`
+    : "";
 
   try {
     if (options.overlay) {
@@ -220,7 +227,7 @@ export async function encodeAnnotatedClip(options: EncodeClipOptions): Promise<E
       }
 
       const filters: string[] = [];
-      const baseChain = `[0:v]scale=trunc(iw/2)*2:trunc(ih/2)*2`;
+      const baseChain = `[0:v]${cropFilter}scale=trunc(iw/2)*2:trunc(ih/2)*2`;
       const drawtextChain = includeDrawtext ? buildPhaseDrawtextFilters(options.overlapSec) : "";
 
       if (overlayPath) {

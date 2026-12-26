@@ -7,6 +7,7 @@ import type {
   VideoResolution,
 } from "#shared/types/counter";
 import { DEFAULT_COUNTING_CONFIG, MAX_ENTRANCE_WINDOW_COUNT } from "#shared/utils/settings";
+import type { FrameBox } from "#shared/types/frame-shape";
 import type { ClipOverlayMode } from "#server/utils/clip-encoder";
 import {
   createScoreAnswerSchema,
@@ -27,7 +28,10 @@ export interface EntranceClipInput {
   label: string;
   viewSide: CameraViewSide;
   doorNotes: string;
+  /** In the coordinates of the video, which may be cropped. */
   doorGeometry?: DoorwayGeometry | null;
+  /** The part of the camera picture the video shows. The reference image shows all of it. */
+  crop?: FrameBox | null;
   referenceImage?: string | null;
   overlayMode?: ClipOverlayMode;
   videoMp4: Buffer;
@@ -78,6 +82,11 @@ function formatClipDescription(clip: EntranceClipInput): string {
   const parts = [`Camera "${clip.label}" (id: ${clip.cameraId}), view side: ${clip.viewSide}.`];
   if (clip.doorNotes) {
     parts.push(`Operator notes: ${clip.doorNotes}`);
+  }
+  if (clip.crop) {
+    parts.push(
+      `The video is zoomed in on the doorway: it shows only the part ${formatBox({ box: clip.crop })} of the full camera picture${clip.referenceImage ? ", while the reference image shows the full picture" : ""}. The coordinates below are for the video.`,
+    );
   }
   if (clip.doorGeometry) {
     const { shape, arrow, inArea } = clip.doorGeometry;
@@ -131,6 +140,7 @@ async function countEntranceWindow(
         "All clips show the SAME doorway at the SAME time. Match the same person and crossing across camera angles and count that crossing once.",
         overlapRule,
         "Use each camera's doorway area, IN arrow or IN area wherever available, reference image, and notes. A walk-in completes a crossing from outside to inside in the direction of the IN arrow or toward the IN area. A walk-out completes a crossing from inside to outside in the opposite direction. Count only completed crossings during [COUNT]. Ignore people passing by, lingering in the doorway, or walking away after a crossing that already finished.",
+        "Staff are not customers: do not count people wearing staff uniforms or aprons, or working at the door, such as cleaning, serving, or carrying supplies. If you can't tell whether someone is staff, count them as a customer.",
       ].join(" "),
     },
   ];
